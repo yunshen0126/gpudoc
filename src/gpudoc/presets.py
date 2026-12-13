@@ -1,4 +1,4 @@
-"""Built-in offline PyTorch presets and custom target loader for ``vramdoc fit``."""
+"""Built-in offline PyTorch presets and custom target loader for ``gpudoc fit``."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from vramdoc.profiler import FitSpec
+from gpudoc.profiler import FitSpec
 
 
 class _CausalBlock(nn.Module):
@@ -174,7 +174,7 @@ def load_custom_target(target: str) -> FitSpec:
     if not path.exists():
         raise FileNotFoundError(f"Target file not found: {path}")
 
-    spec = importlib.util.spec_from_file_location("vramdoc_user_target", str(path))
+    spec = importlib.util.spec_from_file_location("gpudoc_user_target", str(path))
     if spec is None or spec.loader is None:
         raise ImportError(f"Unable to load module from {path}")
     module = importlib.util.module_from_spec(spec)
@@ -185,5 +185,5 @@ def load_custom_target(target: str) -> FitSpec:
         raise AttributeError(f"Function '{func_name}' not found or not callable in {path}")
     result = fn()
     if not isinstance(result, FitSpec):
-        raise TypeError(f"{func_name}() must return a vramdoc.FitSpec instance, got {type(result)}")
+        raise TypeError(f"{func_name}() must return a gpudoc.FitSpec instance, got {type(result)}")
     return result

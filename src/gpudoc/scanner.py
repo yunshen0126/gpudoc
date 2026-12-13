@@ -304,14 +304,77 @@ def _get_gpu_info_nvidia_smi(device_index: int) -> GpuDeviceInfo:
     )
 
 
+def resolve_physical_device_index(logical_index: int = 0) -> int:
+    """Map logical GPU index via ``CUDA_VISIBLE_DEVICES`` when integer indices are set."""
+    raw = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+    if not raw or raw.lower() in ("none", "-1"):
+        return logical_index
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if 0 <= logical_index < len(parts):
+        try:
+            return int(parts[logical_index])
+        except ValueError:
+            return logical_index
+    return logical_index
+
+
+def get_apple_silicon_gpu_info() -> Optional[GpuDeviceInfo]:
+    """Return Apple Silicon Unified Memory GPU telemetry on macOS."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        chip = "Apple Silicon"
+        try:
+            out = subprocess.check_output(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            ).strip()
+            if out:
+                chip = out
+        except Exception:
+            pass
+        vm = psutil.virtual_memory()
+        mib = 1024.0 * 1024.0
+        # macOS typically allows ~75% of Unified Memory for wired GPU allocations
+        gpu_total_mb = round((vm.total * 0.75) / mib, 1)
+        gpu_free_mb = round(min(gpu_total_mb, (vm.available * 0.75) / mib), 1)
+        gpu_used_mb = round(max(0.0, gpu_total_mb - gpu_free_mb), 1)
+        return GpuDeviceInfo(
+            index=0,
+            name=f"{chip} (Unified GPU)",
+            total_mb=gpu_total_mb,
+            used_mb=gpu_used_mb,
+            free_mb=gpu_free_mb,
+            driver_model="Apple Unified Memory",
+            driver_version="macOS Metal",
+        )
+    except Exception:
+        return None
+
+
+def _cpu_only_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
+    return GpuDeviceInfo(
+        index=device_index,
+        name="No NVIDIA GPU detected (CPU-only)",
+        total_mb=0.0,
+        used_mb=0.0,
+        free_mb=0.0,
+        driver_model="CPU",
+        driver_version="N/A",
+    )
+
+
 def get_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
-    """Query GPU memory and health stats via NVML with ``nvidia-smi`` fallback."""
+    """Query GPU memory and health stats via NVML -> nvidia-smi -> Apple Silicon -> CPU fallback."""
+    phys_index = resolve_physical_device_index(device_index)
     try:
         import pynvml
 
         pynvml.nvmlInit()
         try:
-            handle = pynvml.nvmlDeviceGetHandleByIndex(device_index)
+            handle = pynvml.nvmlDeviceGetHandleByIndex(phys_index)
             raw_name = pynvml.nvmlDeviceGetName(handle)
             name = raw_name.decode("utf-8") if isinstance(raw_name, bytes) else str(raw_name)
             mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
@@ -373,7 +436,13 @@ def get_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
             except Exception:
                 pass
     except Exception:
-        return _get_gpu_info_nvidia_smi(device_index)
+        try:
+            return _get_gpu_info_nvidia_smi(phys_index)
+        except Exception:
+            apple = get_apple_silicon_gpu_info()
+            if apple is not None:
+                return apple
+            return _cpu_only_gpu_info(device_index)
 
 
 def _query_pdh_counter(counter_path: str) -> list[tuple[str, int]]:
@@ -489,6 +558,7 @@ def get_current_process_shared_vram_mb(device_index: int = 0) -> float:
 
 def _get_linux_process_vram(device_index: int = 0) -> dict[int, tuple[float, float]]:
     """Return ``{pid: (dedicated_mb, 0.0)}`` on Linux via NVML."""
+    phys_index = resolve_physical_device_index(device_index)
     mib = 1024.0 * 1024.0
     totals: dict[int, float] = {}
     try:
@@ -496,7 +566,7 @@ def _get_linux_process_vram(device_index: int = 0) -> dict[int, tuple[float, flo
 
         pynvml.nvmlInit()
         try:
-            handle = pynvml.nvmlDeviceGetHandleByIndex(device_index)
+            handle = pynvml.nvmlDeviceGetHandleByIndex(phys_index)
             for fn_name in (
                 "nvmlDeviceGetComputeRunningProcesses",
                 "nvmlDeviceGetGraphicsRunningProcesses",
@@ -547,31 +617,40 @@ def is_suspected_zombie(
 
 
 def get_gpu_count() -> int:
-    """Return number of visible NVIDIA GPUs via NVML with fallback."""
+    """Return number of visible NVIDIA GPUs via NVML (respecting CUDA_VISIBLE_DEVICES)."""
+    raw_cvd = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+    if raw_cvd.lower() in ("none", "-1"):
+        return 0
     try:
         import pynvml
 
         pynvml.nvmlInit()
         try:
-            return int(pynvml.nvmlDeviceGetCount())
+            nvml_count = int(pynvml.nvmlDeviceGetCount())
         finally:
             try:
                 pynvml.nvmlShutdown()
             except Exception:
                 pass
+        if raw_cvd:
+            parts = [p.strip() for p in raw_cvd.split(",") if p.strip()]
+            if parts:
+                return min(nvml_count, len(parts))
+        return nvml_count
     except Exception:
-        return 1
+        return 0
 
 
 def get_throttle_reasons(device_index: int = 0) -> list[str]:
     """Decode active hardware/software clock throttling flags via NVML."""
+    phys_index = resolve_physical_device_index(device_index)
     reasons: list[str] = []
     try:
         import pynvml
 
         pynvml.nvmlInit()
         try:
-            handle = pynvml.nvmlDeviceGetHandleByIndex(device_index)
+            handle = pynvml.nvmlDeviceGetHandleByIndex(phys_index)
             mask = pynvml.nvmlDeviceGetCurrentClocksThrottleReasons(handle)
         finally:
             try:
@@ -601,11 +680,12 @@ def get_process_vram(
     gpu_utilization_pct: Optional[float] = None,
 ) -> list[ProcessVramInfo]:
     """List GPU-consuming processes sorted by dedicated VRAM descending."""
-    raw = (
-        get_windows_process_vram(phys_index=device_index)
-        if sys.platform == "win32"
-        else _get_linux_process_vram(device_index=device_index)
-    )
+    if sys.platform == "win32":
+        raw = get_windows_process_vram(phys_index=resolve_physical_device_index(device_index))
+    elif sys.platform == "darwin":
+        raw = {}
+    else:
+        raw = _get_linux_process_vram(device_index=device_index)
 
     items: list[ProcessVramInfo] = []
     for pid, (ded_mb, shr_mb) in raw.items():
@@ -757,5 +837,7 @@ def scan_gpu(device_index: int = 0) -> ScanReport:
 
 def scan_all_gpus() -> list[ScanReport]:
     """Scan all visible GPUs on a local workstation or multi-GPU server."""
-    count = max(1, get_gpu_count())
+    count = get_gpu_count()
+    if count <= 0:
+        return [scan_gpu(device_index=0)]
     return [scan_gpu(device_index=i) for i in range(count)]

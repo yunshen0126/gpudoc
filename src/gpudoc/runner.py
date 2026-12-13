@@ -1,4 +1,4 @@
-"""Zero-invasion command wrapper & OOM Post-Mortem runner (`vramdoc run` / `vramdoc boost`)."""
+"""Zero-invasion command wrapper & OOM Post-Mortem runner (`gpudoc run` / `gpudoc boost`)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from vramdoc.booster import CleanReport, boost_context
-from vramdoc.scanner import get_throttle_reasons, get_windows_process_vram
-from vramdoc.watcher import _read_nvml_sample
+from gpudoc.booster import CleanReport, boost_context
+from gpudoc.scanner import get_throttle_reasons, get_windows_process_vram
+from gpudoc.watcher import _read_nvml_sample
 
 
 @dataclass
@@ -59,7 +59,7 @@ def run_monitored(
     resolved_cmd = normalize_command(command)
 
     hook_dir = str(Path(__file__).resolve().parent / "_hook_site")
-    fd, report_path = tempfile.mkstemp(prefix="vramdoc_oom_", suffix=".json")
+    fd, report_path = tempfile.mkstemp(prefix="gpudoc_oom_", suffix=".json")
     os.close(fd)
     try:
         os.remove(report_path)
@@ -69,8 +69,8 @@ def run_monitored(
     env = os.environ.copy()
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{hook_dir}{os.pathsep}{existing_pp}" if existing_pp else hook_dir
-    env["VRAMDOC_HOOK_ACTIVE"] = "1"
-    env["VRAMDOC_REPORT_PATH"] = report_path
+    env["GPUDOC_HOOK_ACTIVE"] = "1"
+    env["GPUDOC_REPORT_PATH"] = report_path
 
     stop_event = threading.Event()
     stats = {

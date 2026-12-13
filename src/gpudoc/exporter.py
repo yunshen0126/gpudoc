@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from vramdoc.benchmark import HardwareBenchmark
-    from vramdoc.estimator import CanIRunReport
-    from vramdoc.profiler import DiagnosisReport
+    from gpudoc.benchmark import HardwareBenchmark
+    from gpudoc.estimator import CanIRunReport
+    from gpudoc.profiler import DiagnosisReport
 
 _BG = "#0d1117"
 _CARD = "#161b22"
@@ -33,7 +33,7 @@ def _svg_shell(width: int, height: int, body: str) -> str:
         f'fill="none" stroke="{_BORDER}" stroke-width="1.5"/>\n'
         f"{body}\n"
         f'<text x="{width - 24}" y="{height - 14}" text-anchor="end" '
-        f'font-family="{_FONT}" font-size="11" fill="{_MUTED}">powered by vramdoc v0.3</text>\n'
+        f'font-family="{_FONT}" font-size="11" fill="{_MUTED}">powered by gpudoc v1.0</text>\n'
         "</svg>\n"
     )
 
@@ -57,7 +57,7 @@ def export_fit_svg(report: "DiagnosisReport", path: str | Path) -> Path:
 
     parts: list[str] = [
         f'<text x="28" y="40" font-family="{_FONT}" font-size="20" font-weight="700" fill="{_TEXT}">'
-        f'vramdoc fit — {escape(report.model_name)}</text>',
+        f'gpudoc fit — {escape(report.model_name)}</text>',
         f'<text x="28" y="64" font-family="{_FONT}" font-size="13" fill="{_MUTED}">'
         f'{escape(report.scan.device.name)}  |  {report.param_count / 1e6:.2f}M params  |  '
         f'Safe Budget: {report.budget_mb:.0f} MiB</text>',
@@ -149,7 +149,7 @@ def export_bench_svg(bench: "HardwareBenchmark", path: str | Path) -> Path:
 
     parts: list[str] = [
         f'<text x="28" y="40" font-family="{_FONT}" font-size="20" font-weight="700" fill="{_TEXT}">'
-        f'vramdoc bench — {escape(bench.device_name)}</text>',
+        f'gpudoc bench — {escape(bench.device_name)}</text>',
         f'<text x="28" y="64" font-family="{_FONT}" font-size="13" fill="{_MUTED}">'
         f'SM {escape(bench.compute_capability)}  |  VRAM BW: {bench.vram_bw_gbs:.1f} GB/s  |  '
         f'PCIe H2D: {bench.pcie_pageable_gbs:.1f} -&gt; {bench.pcie_pinned_gbs:.1f} GB/s (Pinned)</text>',
@@ -180,7 +180,7 @@ def export_can_i_run_svg(report: "CanIRunReport", path: str | Path) -> Path:
     height = 200 + max(len(report.scenarios), 1) * 46
     parts: list[str] = [
         f'<text x="28" y="40" font-family="{_FONT}" font-size="20" font-weight="700" fill="{_TEXT}">'
-        f'vramdoc can-i-run — {escape(report.model.name)} ({report.model.params_b:.2f}B)</text>',
+        f'gpudoc can-i-run — {escape(report.model.name)} ({report.model.params_b:.2f}B)</text>',
         f'<text x="28" y="64" font-family="{_FONT}" font-size="13" fill="{_MUTED}">'
         f'{escape(report.gpu_name)} (Total {report.gpu_total_gb:.1f} GB | Free {report.gpu_free_gb:.1f} GB)  |  '
         f'Seq {report.seq_len}  |  Batch {report.batch_size}</text>',

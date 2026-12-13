@@ -1,4 +1,4 @@
-"""Zero-download VRAM feasibility estimator (`vramdoc can-i-run`).
+"""Zero-download VRAM feasibility estimator (`gpudoc can-i-run`).
 
 Estimates inference (FP16, INT8, Q4_K_M + max safe context) and fine-tuning
 (Full BF16, LoRA BF16, QLoRA 4-bit) VRAM budgets from local/HuggingFace
@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from vramdoc.scanner import scan_gpu
+from gpudoc.scanner import scan_gpu
 
 _GB = 1024.0 ** 3
 
@@ -194,7 +194,7 @@ def resolve_model_spec(model_query: str, allow_network: bool = True) -> ModelArc
         hf_base = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
         url = f"{hf_base}/{model_query.strip()}/resolve/main/config.json"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "vramdoc/0.3"})
+            req = urllib.request.Request(url, headers={"User-Agent": "gpudoc/0.3"})
             with urllib.request.urlopen(req, timeout=4.0) as resp:
                 cfg = json.loads(resp.read().decode("utf-8"))
                 return spec_from_hf_config(model_query.strip(), cfg, source="hf_config.json")
@@ -260,6 +260,11 @@ def estimate_can_i_run(
         free_gb = max(0.5, total_gb - 0.5)
     else:
         scan = scan_gpu(device_index=device_index)
+        if scan.device.total_mb <= 0.0:
+            raise ValueError(
+                "No GPU detected on this machine. Pass --vram-gb <GB> to simulate a target GPU "
+                "(e.g. `gpudoc can qwen2.5-7b --vram-gb 12`)."
+            )
         gpu_name = scan.device.name
         total_gb = round(scan.device.total_mb / 1024.0, 2)
         free_gb = round(scan.device.free_mb / 1024.0, 2)

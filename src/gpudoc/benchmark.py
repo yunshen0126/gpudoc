@@ -11,7 +11,7 @@ from typing import Optional
 
 import torch
 
-_CACHE_PATH = Path.home() / ".vramdoc" / "hardware_profile.json"
+_CACHE_PATH = Path.home() / ".gpudoc" / "hardware_profile.json"
 
 
 @dataclass
@@ -179,7 +179,7 @@ def run_benchmark(
 ) -> HardwareBenchmark:
     """Measure real GEMM TFLOPS, VRAM bandwidth, PCIe H2D bandwidth, and Ridge Points."""
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is not available; vramdoc bench requires an NVIDIA GPU.")
+        raise RuntimeError("CUDA is not available; gpudoc bench requires an NVIDIA GPU.")
 
     device = torch.device(f"cuda:{device_index}")
     props = torch.cuda.get_device_properties(device)
@@ -255,7 +255,7 @@ def run_benchmark(
         precisions=precisions,
         quick=quick,
     )
-    if save_cache and not os.environ.get("VRAMDOC_NO_CACHE"):
+    if save_cache and not os.environ.get("GPUDOC_NO_CACHE"):
         try:
             save_cached_benchmark(result, cache_path=cache_path)
         except Exception:

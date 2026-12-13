@@ -1,6 +1,6 @@
-"""Tests for vramdoc.scanner."""
+"""Tests for gpudoc.scanner."""
 
-from vramdoc.scanner import (
+from gpudoc.scanner import (
     GpuDeviceInfo,
     ProcessVramInfo,
     _aggregate_pdh_samples,

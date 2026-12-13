@@ -3,12 +3,31 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vramdoc"
-version = "0.3.1"
-description = "VRAM Doctor for 8GB-16GB PyTorch users: real per-process VRAM radar, hardware Roofline benchmark, OOM anatomy & safe batch-size auto-tuner."
+name = "gpudoc"
+version = "1.0.0"
+description = "All-in-one GPU & VRAM Doctor for 8GB-16GB PyTorch users, local LLM builders, shared GPU servers, and AI Coding Agents."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
+authors = [
+    {name = "Tian Zhongyu", email = "1244020255@users.noreply.github.com"},
+]
+keywords = ["gpu", "vram", "pytorch", "cuda", "oom", "mcp", "llm", "nvidia", "profiler", "cli"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Hardware",
+    "Topic :: System :: Monitoring",
+]
 dependencies = [
     "click>=8.0",
     "rich>=13.0",
@@ -17,13 +36,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+torch = ["torch>=2.1"]
+dev = ["pytest>=7.0", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/TianZhongyu/gpudoc"
+Repository = "https://github.com/TianZhongyu/gpudoc"
+Issues = "https://github.com/TianZhongyu/gpudoc/issues"
+Changelog = "https://github.com/TianZhongyu/gpudoc/blob/main/CHANGELOG.md"
 
 [project.scripts]
-vramdoc = "vramdoc.cli:main"
+gpudoc = "gpudoc.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-vramdoc = ["_hook_site/*.py"]
+gpudoc = ["_hook_site/*.py"]

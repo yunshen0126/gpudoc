@@ -1,4 +1,4 @@
-"""Full-screen interactive GPU cockpit TUI (`vramdoc ui`)."""
+"""Full-screen interactive GPU cockpit TUI (`gpudoc ui`)."""
 
 from __future__ import annotations
 
@@ -13,18 +13,18 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from vramdoc import __version__
-from vramdoc.booster import control_wallpaper_engine, find_wallpaper_engine_exe, unload_ollama_models
-from vramdoc.i18n import get_process_hint, t
-from vramdoc.render import make_bar, make_console, make_sparkline
-from vramdoc.scanner import (
+from gpudoc import __version__
+from gpudoc.booster import control_wallpaper_engine, find_wallpaper_engine_exe, unload_ollama_models
+from gpudoc.i18n import get_process_hint, t
+from gpudoc.render import make_bar, make_console, make_sparkline
+from gpudoc.scanner import (
     ScanReport,
     get_gpu_count,
     get_throttle_reasons,
     group_processes,
     scan_gpu,
 )
-from vramdoc.watcher import _read_nvml_sample
+from gpudoc.watcher import _read_nvml_sample
 
 
 def _read_key_nonblocking() -> Optional[str]:

@@ -1,45 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="476" viewBox="0 0 860 476">
 <rect width="860" height="476" rx="14" fill="#0d1117"/>
 <rect x="1" y="1" width="858" height="474" rx="13" fill="none" stroke="#30363d" stroke-width="1.5"/>
-<text x="28" y="40" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="20" font-weight="700" fill="#e6edf3">vramdoc can-i-run — Qwen2.5-7B (7.62B)</text>
-<text x="28" y="64" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" fill="#8b949e">NVIDIA GeForce RTX 3060 (Total 12.0 GB | Free 11.2 GB)  |  Seq 2048  |  Batch 1</text>
+<text x="28" y="40" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="20" font-weight="700" fill="#e6edf3">gpudoc can-i-run — Qwen2.5-7B (7.62B)</text>
+<text x="28" y="64" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" fill="#8b949e">NVIDIA GeForce RTX 3060 (Total 12.0 GB | Free 10.8 GB)  |  Seq 2048  |  Batch 1</text>
 <rect x="624" y="22" width="208" height="42" rx="8" fill="#132e21" stroke="#58a6ff" stroke-width="1.5"/>
-<text x="728" y="48" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#58a6ff">Q4 Max Ctx: 114,944</text>
+<text x="728" y="48" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#58a6ff">Q4 Max Ctx: 107,008</text>
 <rect x="28" y="96" width="804" height="38" rx="7" fill="#161b22" stroke="#30363d"/>
 <text x="44" y="120" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">Inference FP16/BF16</text>
 <text x="310" y="120" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#8b949e">16.1 GB (FP16)</text>
 <rect x="520" y="104" width="72" height="22" rx="5" fill="#f85149" fill-opacity="0.18" stroke="#f85149"/>
 <text x="556" y="119" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#f85149">OOM</text>
-<text x="818" y="120" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#f85149">-4.9 GB short</text>
+<text x="818" y="120" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#f85149">-5.3 GB short</text>
 <rect x="28" y="142" width="804" height="38" rx="7" fill="#161b22" stroke="#30363d"/>
 <text x="44" y="166" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">Inference INT8</text>
 <text x="310" y="166" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#8b949e">8.8 GB (INT8)</text>
 <rect x="520" y="150" width="72" height="22" rx="5" fill="#3fb950" fill-opacity="0.18" stroke="#3fb950"/>
 <text x="556" y="165" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#3fb950">OK</text>
-<text x="818" y="166" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#3fb950">+2.4 GB free</text>
+<text x="818" y="166" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#3fb950">+1.9 GB free</text>
 <rect x="28" y="188" width="804" height="38" rx="7" fill="#161b22" stroke="#30363d"/>
 <text x="44" y="212" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">Inference 4-bit (Q4)</text>
 <text x="310" y="212" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#8b949e">5.3 GB (Q4_K_M)</text>
 <rect x="520" y="196" width="72" height="22" rx="5" fill="#3fb950" fill-opacity="0.18" stroke="#3fb950"/>
 <text x="556" y="211" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#3fb950">OK</text>
-<text x="818" y="212" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#3fb950">+6.0 GB free</text>
+<text x="818" y="212" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#3fb950">+5.5 GB free</text>
 <rect x="28" y="234" width="804" height="38" rx="7" fill="#161b22" stroke="#30363d"/>
 <text x="44" y="258" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">QLoRA Fine-Tune (4-bit)</text>
 <text x="310" y="258" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#8b949e">8.7 GB (NF4+Ckpt)</text>
 <rect x="520" y="242" width="72" height="22" rx="5" fill="#3fb950" fill-opacity="0.18" stroke="#3fb950"/>
 <text x="556" y="257" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#3fb950">OK</text>
-<text x="818" y="258" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#3fb950">+2.5 GB free</text>
+<text x="818" y="258" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#3fb950">+2.1 GB free</text>
 <rect x="28" y="280" width="804" height="38" rx="7" fill="#161b22" stroke="#30363d"/>
 <text x="44" y="304" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">LoRA Fine-Tune (BF16)</text>
 <text x="310" y="304" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#8b949e">19.5 GB (BF16+Ckpt)</text>
 <rect x="520" y="288" width="72" height="22" rx="5" fill="#f85149" fill-opacity="0.18" stroke="#f85149"/>
 <text x="556" y="303" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#f85149">OOM</text>
-<text x="818" y="304" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#f85149">-8.3 GB short</text>
+<text x="818" y="304" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#f85149">-8.7 GB short</text>
 <rect x="28" y="326" width="804" height="38" rx="7" fill="#161b22" stroke="#30363d"/>
 <text x="44" y="350" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">Full Fine-Tune (AdamW)</text>
 <text x="310" y="350" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#8b949e">125.7 GB (BF16+FP32)</text>
 <rect x="520" y="334" width="72" height="22" rx="5" fill="#f85149" fill-opacity="0.18" stroke="#f85149"/>
 <text x="556" y="349" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#f85149">OOM</text>
-<text x="818" y="350" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#f85149">-114.5 GB short</text>
-<text x="836" y="462" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="11" fill="#8b949e">powered by vramdoc v0.3</text>
+<text x="818" y="350" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12" fill="#f85149">-114.9 GB short</text>
+<text x="836" y="462" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="11" fill="#8b949e">powered by gpudoc v1.0</text>
 </svg>

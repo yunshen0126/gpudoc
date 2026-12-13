@@ -1,4 +1,4 @@
-"""Command-line interface for vramdoc v0.2."""
+"""Command-line interface for gpudoc v0.2."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from typing import Optional
 import click
 from rich.live import Live
 
-from vramdoc import __version__
-from vramdoc.i18n import detect_lang, t
-from vramdoc.render import (
+from gpudoc import __version__
+from gpudoc.i18n import detect_lang, t
+from gpudoc.render import (
     build_watch_live_panel,
     make_console,
     render_benchmark,
@@ -23,8 +23,8 @@ from vramdoc.render import (
     render_scan_all,
     render_watch,
 )
-from vramdoc.scanner import get_gpu_info, scan_all_gpus, scan_gpu
-from vramdoc.watcher import watch_gpu
+from gpudoc.scanner import get_gpu_info, scan_all_gpus, scan_gpu
+from gpudoc.watcher import watch_gpu
 
 _PRESET_NAMES = ["resnet50", "vit_b_16", "gpt2_small", "mlp_heavy"]
 
@@ -88,7 +88,7 @@ def _run_watch_with_live(
 @click.option("--oneshot", is_flag=True, help="Run instant scan once and exit instead of interactive console.")
 @click.pass_context
 def main(ctx: click.Context, lang: str, oneshot: bool) -> None:
-    """vramdoc — VRAM Doctor for 8GB-16GB PyTorch users & shared GPU servers."""
+    """gpudoc — VRAM Doctor for 8GB-16GB PyTorch users & shared GPU servers."""
     _configure_stdio()
     ctx.ensure_object(dict)
     ctx.obj["lang"] = lang.lower()
@@ -96,7 +96,7 @@ def main(ctx: click.Context, lang: str, oneshot: bool) -> None:
         resolved = _resolve_lang(ctx, lang)
         console = make_console()
         if console.is_terminal and not oneshot:
-            from vramdoc.shell import run_interactive_shell
+            from gpudoc.shell import run_interactive_shell
 
             run_interactive_shell(device_index=0, lang=resolved)
         else:
@@ -115,15 +115,15 @@ def main(ctx: click.Context, lang: str, oneshot: bool) -> None:
 @click.pass_context
 def shell(ctx: click.Context, device: int, lang: str) -> None:
     """Launch Agent-style interactive slash/natural-language console."""
-    from vramdoc.shell import run_interactive_shell
+    from gpudoc.shell import run_interactive_shell
 
     run_interactive_shell(device_index=device, lang=_resolve_lang(ctx, lang))
 
 
 @main.command()
 def version() -> None:
-    """Print vramdoc version."""
-    click.echo(f"vramdoc {__version__}")
+    """Print gpudoc version."""
+    click.echo(f"gpudoc {__version__}")
 
 
 @main.command()
@@ -268,7 +268,7 @@ def doctor(ctx: click.Context, device: int, lang: str, as_json: bool) -> None:
 @main.command()
 @click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
 @click.option("--quick", is_flag=True, help="Run smaller fast micro-benchmarks.")
-@click.option("--no-cache", is_flag=True, help="Do not write ~/.vramdoc/hardware_profile.json.")
+@click.option("--no-cache", is_flag=True, help="Do not write ~/.gpudoc/hardware_profile.json.")
 @click.option(
     "--lang",
     default="auto",
@@ -290,7 +290,7 @@ def bench(
     """Measure real GEMM TFLOPS, VRAM bandwidth, PCIe H2D speed, and Roofline Ridge Points."""
     resolved_lang = _resolve_lang(ctx, lang)
     console = make_console()
-    from vramdoc.benchmark import run_benchmark
+    from gpudoc.benchmark import run_benchmark
 
     if (not as_json) and console.is_terminal:
         with console.status(t("bench_spinner", resolved_lang), spinner="dots"):
@@ -299,7 +299,7 @@ def bench(
         result = run_benchmark(device_index=device, quick=quick, save_cache=not no_cache)
 
     if export_path:
-        from vramdoc.exporter import export_bench_svg
+        from gpudoc.exporter import export_bench_svg
 
         saved = export_bench_svg(result, export_path)
         if not as_json:
@@ -358,8 +358,8 @@ def fit(
 
     resolved_lang = _resolve_lang(ctx, lang)
     console = make_console()
-    from vramdoc.presets import get_preset, load_custom_target
-    from vramdoc.profiler import diagnose
+    from gpudoc.presets import get_preset, load_custom_target
+    from gpudoc.profiler import diagnose
 
     spec = get_preset(preset) if preset else load_custom_target(target or "")
     if (not as_json) and console.is_terminal:
@@ -388,7 +388,7 @@ def fit(
         )
 
     if export_path:
-        from vramdoc.exporter import export_fit_svg
+        from gpudoc.exporter import export_fit_svg
 
         saved = export_fit_svg(report, export_path)
         if not as_json:
@@ -431,7 +431,7 @@ def can_i_run(
     """Zero-download VRAM estimator for LLMs/Diffusion/Audio models."""
     resolved_lang = _resolve_lang(ctx, lang)
     console = make_console()
-    from vramdoc.estimator import estimate_can_i_run
+    from gpudoc.estimator import estimate_can_i_run
 
     report = estimate_can_i_run(
         model_query=model,
@@ -442,7 +442,7 @@ def can_i_run(
         allow_network=not offline,
     )
     if export_path:
-        from vramdoc.exporter import export_can_i_run_svg
+        from gpudoc.exporter import export_can_i_run_svg
 
         saved = export_can_i_run_svg(report, export_path)
         if not as_json:
@@ -482,7 +482,7 @@ def can_alias(
     lang: str,
     as_json: bool,
 ) -> None:
-    """Short alias for `vramdoc can-i-run`."""
+    """Short alias for `gpudoc can-i-run`."""
     ctx.invoke(
         can_i_run,
         model=model,
@@ -525,7 +525,7 @@ def clean(
 ) -> None:
     """Gracefully reclaim background VRAM (Ollama, Wallpaper Engine, zombies)."""
     resolved_lang = _resolve_lang(ctx, lang)
-    from vramdoc.booster import clean_vram
+    from gpudoc.booster import clean_vram
 
     rep = clean_vram(
         device_index=device,
@@ -567,7 +567,7 @@ def run(
     if use_boost and not as_json:
         console.print(f"[cyan]{t('boost_enter', resolved_lang)}[/]")
 
-    from vramdoc.runner import run_monitored
+    from gpudoc.runner import run_monitored
 
     rep = run_monitored(list(command), device_index=device, boost=use_boost)
     if use_boost and rep.boost_report and rep.boost_report.wallpaper_exe_paused and not as_json:
@@ -604,7 +604,7 @@ def boost(
 @click.option("--print-config", is_flag=True, help="Print Cursor/Claude/Antigravity MCP JSON config and exit.")
 def mcp(print_config: bool) -> None:
     """Start stdio MCP server for AI Coding Agents."""
-    from vramdoc.mcp_server import get_mcp_client_config, serve_stdio
+    from gpudoc.mcp_server import get_mcp_client_config, serve_stdio
 
     if print_config:
         click.echo(json.dumps(get_mcp_client_config(), indent=2, ensure_ascii=False))
@@ -625,7 +625,7 @@ def mcp(print_config: bool) -> None:
 def ui(ctx: click.Context, device: int, lang: str, once: bool) -> None:
     """Launch full-screen interactive GPU cockpit TUI."""
     resolved_lang = _resolve_lang(ctx, lang)
-    from vramdoc.tui import run_tui
+    from gpudoc.tui import run_tui
 
     run_tui(device_index=device, lang=resolved_lang, once=once)
 

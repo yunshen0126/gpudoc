@@ -1,6 +1,6 @@
-"""Tests for vramdoc.watcher."""
+"""Tests for gpudoc.watcher."""
 
-from vramdoc.watcher import HostContender, WatchSample, analyze_watch_samples, watch_gpu
+from gpudoc.watcher import HostContender, WatchSample, analyze_watch_samples, watch_gpu
 
 
 def _make_samples(utils, vram_vals, throttles=None, host_cpu=20.0):

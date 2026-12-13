@@ -2,8 +2,8 @@
 
 import sys
 
-from vramdoc.runner import normalize_command
-from vramdoc.shell import parse_shell_input
+from gpudoc.runner import normalize_command
+from gpudoc.shell import parse_shell_input
 
 
 def test_parse_shell_slash_and_natural_queries():

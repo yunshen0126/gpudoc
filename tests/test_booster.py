@@ -1,10 +1,10 @@
-"""Tests for vramdoc.booster (graceful cleaner & boost context)."""
+"""Tests for gpudoc.booster (graceful cleaner & boost context)."""
 
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import threading
 
-from vramdoc.booster import boost_context, clean_vram, unload_ollama_models
+from gpudoc.booster import boost_context, clean_vram, unload_ollama_models
 
 
 def test_unload_ollama_models_against_mock_server():

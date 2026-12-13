@@ -1,6 +1,6 @@
-"""Zero-invasion Python startup hook for `vramdoc run` OOM Post-Mortem Coroner.
+"""Zero-invasion Python startup hook for `gpudoc run` OOM Post-Mortem Coroner.
 
-Activated strictly when ``VRAMDOC_HOOK_ACTIVE=1``.
+Activated strictly when ``GPUDOC_HOOK_ACTIVE=1``.
 """
 
 from __future__ import annotations
@@ -42,11 +42,11 @@ def _is_framework_frame(filename: str) -> bool:
         return True
     skip_tokens = (
         "/site-packages/torch/",
-        "/site-packages/vramdoc/",
+        "/site-packages/gpudoc/",
         "/lib/importlib",
         "/runpy.py",
-        "vramdoc/src/vramdoc",
-        "vramdoc_lab/src/vramdoc",
+        "gpudoc/src/gpudoc",
+        "gpudoc_lab/src/gpudoc",
     )
     return any(tok in norm for tok in skip_tokens)
 
@@ -143,10 +143,10 @@ def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
     if culprits:
         top = culprits[0]
         fn_low = f"{top['filename']} {top['function']}".lower()
-        if top["block_count"] >= 15 and top["total_mb"] >= 100.0:
-            root_cause = "REPEATED_GRAPH_LEAK"
-        elif any(tok in fn_low for tok in ("eval", "val", "valid", "test", "infer")) and top["block_count"] >= 4:
+        if any(tok in fn_low for tok in ("eval", "val", "valid", "test", "infer")) and top["block_count"] >= 4:
             root_cause = "MISSING_NO_GRAD"
+        elif top["block_count"] >= 15 and top["total_mb"] >= 100.0:
+            root_cause = "REPEATED_GRAPH_LEAK"
         elif total_active_bytes > 0 and (largest_single_bytes / total_active_bytes) >= 0.45:
             root_cause = "SINGLE_HUGE_ALLOC"
 
@@ -162,11 +162,11 @@ def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
 def _install_excepthook() -> None:
     prev_hook = sys.excepthook
 
-    def _vramdoc_excepthook(exc_type, exc_val, exc_tb):
+    def _gpudoc_excepthook(exc_type, exc_val, exc_tb):
         msg = str(exc_val)
         is_oom = exc_type.__name__ == "OutOfMemoryError" or "out of memory" in msg.lower()
         if is_oom:
-            report_path = os.environ.get("VRAMDOC_REPORT_PATH", "")
+            report_path = os.environ.get("GPUDOC_REPORT_PATH", "")
             torch_mod = sys.modules.get("torch")
             if torch_mod is not None and report_path:
                 try:
@@ -191,7 +191,7 @@ def _install_excepthook() -> None:
                         pass
         prev_hook(exc_type, exc_val, exc_tb)
 
-    sys.excepthook = _vramdoc_excepthook
+    sys.excepthook = _gpudoc_excepthook
 
 
 def _enable_cuda_recorder() -> bool:
@@ -232,7 +232,7 @@ def _patch_import_hook() -> None:
     builtins.__import__ = _wrapped_import
 
 
-if os.environ.get("VRAMDOC_HOOK_ACTIVE") == "1":
+if os.environ.get("GPUDOC_HOOK_ACTIVE") == "1":
     _chain_other_sitecustomize()
     _install_excepthook()
     if not _enable_cuda_recorder():

@@ -1,4 +1,4 @@
-"""Claude Code / OpenCode style interactive console for vramdoc (`vramdoc` / `vramdoc shell`)."""
+"""Claude Code / OpenCode style interactive console for gpudoc (`gpudoc` / `gpudoc shell`)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from typing import Optional
 from rich.panel import Panel
 from rich.text import Text
 
-from vramdoc import __version__
-from vramdoc.i18n import t
-from vramdoc.render import (
+from gpudoc import __version__
+from gpudoc.i18n import t
+from gpudoc.render import (
     make_console,
     render_benchmark,
     render_can_i_run,
@@ -23,7 +23,7 @@ from vramdoc.render import (
     render_scan_all,
     render_watch,
 )
-from vramdoc.scanner import scan_all_gpus, scan_gpu
+from gpudoc.scanner import scan_all_gpus, scan_gpu
 
 _MODEL_TOKEN_RE = re.compile(
     r"([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+|"
@@ -133,7 +133,7 @@ def _print_banner(console, device_index: int, lang: str) -> None:
         gpu_line = "GPU ready"
 
     body = (
-        f"[bold cyan]vramdoc[/] [dim]v{__version__}[/]  —  {t('shell_subtitle', lang)}\n"
+        f"[bold cyan]gpudoc[/] [dim]v{__version__}[/]  —  {t('shell_subtitle', lang)}\n"
         f"[green]{gpu_line}[/]\n"
         f"[dim]{t('shell_hints', lang)}[/]"
     )
@@ -148,7 +148,7 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
 
     while True:
         try:
-            raw = console.input("[bold cyan]vramdoc › [/]")
+            raw = console.input("[bold cyan]gpudoc › [/]")
         except (EOFError, KeyboardInterrupt):
             console.print(f"\n[dim]{t('shell_bye', cur_lang)}[/]")
             break
@@ -183,14 +183,14 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                 else:
                     render_scan(scan_gpu(device_index=device_index), console, lang=cur_lang)
             elif intent == "ui":
-                from vramdoc.tui import run_tui
+                from gpudoc.tui import run_tui
 
                 run_tui(device_index=device_index, lang=cur_lang, once=("--once" in args))
             elif intent == "watch":
                 from rich.live import Live
-                from vramdoc.render import build_watch_live_panel
-                from vramdoc.scanner import get_gpu_info
-                from vramdoc.watcher import watch_gpu
+                from gpudoc.render import build_watch_live_panel
+                from gpudoc.scanner import get_gpu_info
+                from gpudoc.watcher import watch_gpu
 
                 dur = 5.0
                 if args:
@@ -215,7 +215,7 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                     )
                 render_watch(w_rep, console, lang=cur_lang)
             elif intent == "doctor":
-                from vramdoc.watcher import watch_gpu
+                from gpudoc.watcher import watch_gpu
 
                 render_scan(scan_gpu(device_index=device_index), console, lang=cur_lang)
                 w_rep = watch_gpu(device_index=device_index, duration=3.0, interval=0.5)
@@ -224,17 +224,17 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                 if not args:
                     console.print("[yellow]Usage: /can <model_name> (e.g. /can qwen2.5-7b)[/]")
                     continue
-                from vramdoc.estimator import estimate_can_i_run
+                from gpudoc.estimator import estimate_can_i_run
 
                 cir = estimate_can_i_run(args[0], device_index=device_index, allow_network=("--offline" not in args))
                 render_can_i_run(cir, console, lang=cur_lang)
             elif intent == "clean":
-                from vramdoc.booster import clean_vram
+                from gpudoc.booster import clean_vram
 
                 c_rep = clean_vram(device_index=device_index, dry_run=("--dry-run" in args))
                 render_clean(c_rep, console, lang=cur_lang)
             elif intent == "bench":
-                from vramdoc.benchmark import run_benchmark
+                from gpudoc.benchmark import run_benchmark
 
                 with console.status(t("bench_spinner", cur_lang), spinner="dots"):
                     b_rep = run_benchmark(device_index=device_index, quick=True, save_cache=True)
@@ -243,8 +243,8 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                 if not args:
                     console.print("[yellow]Usage: /fit resnet50|gpt2_small|vit_b_16|path/to/file.py:fn[/]")
                     continue
-                from vramdoc.presets import PRESETS, get_preset, load_custom_target
-                from vramdoc.profiler import diagnose
+                from gpudoc.presets import PRESETS, get_preset, load_custom_target
+                from gpudoc.profiler import diagnose
 
                 target = args[0]
                 spec = get_preset(target) if target.lower() in PRESETS else load_custom_target(target)
@@ -262,13 +262,13 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                 if not args:
                     console.print("[yellow]Usage: /run <script.py> [args...][/]")
                     continue
-                from vramdoc.runner import run_monitored
+                from gpudoc.runner import run_monitored
 
                 r_rep = run_monitored(args, device_index=device_index, boost=(intent == "boost"))
                 render_run_report(r_rep, console, lang=cur_lang)
             elif intent == "mcp":
                 import json
-                from vramdoc.mcp_server import get_mcp_client_config
+                from gpudoc.mcp_server import get_mcp_client_config
 
                 console.print(json.dumps(get_mcp_client_config(), indent=2, ensure_ascii=False))
             else:

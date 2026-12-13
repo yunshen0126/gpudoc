@@ -1,4 +1,4 @@
-"""Polished bilingual Rich terminal dashboards for vramdoc v0.2."""
+"""Polished bilingual Rich terminal dashboards for gpudoc v0.2."""
 
 from __future__ import annotations
 
@@ -8,16 +8,16 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from vramdoc.i18n import get_process_hint, t
-from vramdoc.scanner import ScanReport, group_processes
-from vramdoc.watcher import WatchReport, WatchSample
+from gpudoc.i18n import get_process_hint, t
+from gpudoc.scanner import ScanReport, group_processes
+from gpudoc.watcher import WatchReport, WatchSample
 
 if TYPE_CHECKING:
-    from vramdoc.benchmark import HardwareBenchmark
-    from vramdoc.booster import CleanReport
-    from vramdoc.estimator import CanIRunReport
-    from vramdoc.profiler import DiagnosisReport, Prescription
-    from vramdoc.runner import RunReport
+    from gpudoc.benchmark import HardwareBenchmark
+    from gpudoc.booster import CleanReport
+    from gpudoc.estimator import CanIRunReport
+    from gpudoc.profiler import DiagnosisReport, Prescription
+    from gpudoc.runner import RunReport
 
 _CATEGORY_STYLE = {
     "reclaimable_high": ("tag_reclaimable_high", "bold red"),
@@ -704,7 +704,7 @@ def render_clean(report: "CleanReport", console: Console, lang: str = "zh") -> N
 
 
 def render_run_report(report: "RunReport", console: Console, lang: str = "zh") -> None:
-    """Render `vramdoc run` execution telemetry & OOM Post-Mortem Coroner panel."""
+    """Render `gpudoc run` execution telemetry & OOM Post-Mortem Coroner panel."""
     temp_s = f"{report.max_temp_c:.0f}C" if report.max_temp_c is not None else "N/A"
     cmd_str = " ".join(report.command)
     summary = t(

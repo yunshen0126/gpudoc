@@ -5,6 +5,6 @@ __pycache__/
 .pytest_cache/
 dist/
 build/
-.vramdoc/
+.gpudoc/
 .vscode/
 .idea/

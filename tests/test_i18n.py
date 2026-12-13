@@ -1,8 +1,8 @@
-"""Tests for vramdoc.i18n, process grouping, and visual rendering helpers."""
+"""Tests for gpudoc.i18n, process grouping, and visual rendering helpers."""
 
-from vramdoc.i18n import STRINGS, detect_lang, t
-from vramdoc.render import make_bar, make_sparkline
-from vramdoc.scanner import ProcessVramInfo, group_processes
+from gpudoc.i18n import STRINGS, detect_lang, t
+from gpudoc.render import make_bar, make_sparkline
+from gpudoc.scanner import ProcessVramInfo, group_processes
 
 
 def test_i18n_keys_match_between_zh_and_en():

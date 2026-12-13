@@ -1,10 +1,10 @@
-"""CLI smoke tests for vramdoc."""
+"""CLI smoke tests for gpudoc."""
 
 import json
 
 from click.testing import CliRunner
 
-from vramdoc.cli import main
+from gpudoc.cli import main
 
 
 def test_cli_help_and_version():
@@ -19,7 +19,7 @@ def test_cli_help_and_version():
 
     ver = runner.invoke(main, ["version"])
     assert ver.exit_code == 0
-    assert "0.3.1" in ver.output
+    assert "1.0.0" in ver.output
 
 
 def test_cli_new_v03_commands():
@@ -34,7 +34,7 @@ def test_cli_new_v03_commands():
 
     mcp_cfg = runner.invoke(main, ["mcp", "--print-config"])
     assert mcp_cfg.exit_code == 0
-    assert "vramdoc" in json.loads(mcp_cfg.output)["mcpServers"]
+    assert "gpudoc" in json.loads(mcp_cfg.output)["mcpServers"]
 
 
 def test_cli_bare_and_bilingual_scan():

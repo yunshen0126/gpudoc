@@ -1,10 +1,10 @@
-"""Tests for vramdoc.profiler."""
+"""Tests for gpudoc.profiler."""
 
 import pytest
 import torch
 
-from vramdoc.presets import get_preset
-from vramdoc.profiler import diagnose, find_max_batch
+from gpudoc.presets import get_preset
+from gpudoc.profiler import diagnose, find_max_batch
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")

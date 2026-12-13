@@ -1,12 +1,12 @@
-"""Tests for vramdoc.exporter (dark geek SVG report cards)."""
+"""Tests for gpudoc.exporter (dark geek SVG report cards)."""
 
 import xml.etree.ElementTree as ET
 
-from vramdoc.benchmark import HardwareBenchmark, PrecisionBench
-from vramdoc.estimator import estimate_can_i_run
-from vramdoc.exporter import export_bench_svg, export_can_i_run_svg, export_fit_svg
-from vramdoc.profiler import DiagnosisReport, LayerHotspot, MemoryAnatomy, RecipeResult
-from vramdoc.scanner import GpuDeviceInfo, ScanReport
+from gpudoc.benchmark import HardwareBenchmark, PrecisionBench
+from gpudoc.estimator import estimate_can_i_run
+from gpudoc.exporter import export_bench_svg, export_can_i_run_svg, export_fit_svg
+from gpudoc.profiler import DiagnosisReport, LayerHotspot, MemoryAnatomy, RecipeResult
+from gpudoc.scanner import GpuDeviceInfo, ScanReport
 
 
 def test_export_all_svg_cards_valid_xml(tmp_path):

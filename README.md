@@ -1,41 +1,75 @@
-# vramdoc v0.3.1
+# gpudoc
 
-**Built for Humans & AI Agents (Native MCP Server | Agent-Style Interactive Shell | 中文 / English).**
+<div align="center">
 
-The all-in-one GPU & VRAM Doctor for 8GB–16GB PyTorch users, local LLM builders, and shared Linux GPU servers.
+**The GPU & VRAM Doctor for Humans & AI Coding Agents.**
+
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![MCP Native](https://img.shields.io/badge/MCP-Native%20Server-purple.svg)](#-give-your-ai-coding-agent-gpu-vision-gpudoc-mcp)
+[![Bilingual](https://img.shields.io/badge/i18n-English%20%7C%20%E4%B8%AD%E6%96%87-cyan.svg)](README_zh.md)
+
+[English](README.md) | [简体中文](README_zh.md)
+
+</div>
 
 ---
 
-## What Makes `vramdoc` Feel Effortless
+Stop guessing PyTorch batch sizes, hunting invisible Windows `nvidia-smi` `N/A` VRAM consumers, or staring at generic `CUDA out of memory` tracebacks.
 
-- **Agent-Style Interactive Console (`vramdoc`)**: Launch an interactive terminal prompt (`vramdoc › `) supporting both slash commands (`/scan`, `/ui`, `/can qwen2.5-7b`, `/fit resnet50`, `/run train.py`, `/clean`) and plain Chinese/English queries (`谁占了显存`, `能跑 qwen2.5-7b 吗`, `清场`).
-- **Auto-Resolve `.py` Scripts**: Just type `vramdoc run train.py` or `vramdoc boost train.py` — no need to spell out long `python.exe` paths.
-- **Zero-Invasion OOM Post-Mortem Coroner**: Captures live PyTorch allocator snapshots right before crash teardown and prints the culprit `file.py:line` with ±2 lines of source context (`REPEATED_GRAPH_LEAK`, `MISSING_NO_GRAD`, `SINGLE_HUGE_ALLOC`).
-- **3x Faster `fit` + WDDM Spill Guard**: Probes batch boundaries in single-step fast mode, carries `fp32` safe bounds forward into `AMP` checks, and blocks silent Windows Shared RAM overflows.
-- **Full Bilingual UI (`zh` / `en`)**: Auto-detects Chinese Windows/locales (switch anytime with `--lang zh` / `--lang en` or `/lang`).
+`gpudoc` is a lightweight, zero-bloat CLI + interactive shell + native MCP server that **diagnoses, catches OOM code lines, reclaims VRAM safely, and auto-tunes training** on 8GB–16GB GPUs, Apple Silicon Macs, and multi-GPU Linux servers.
+
+## Why `gpudoc`? (vs. `nvidia-smi`, `gpustat`, `nvitop`)
+
+| Capability | `nvidia-smi` | `gpustat` / `nvitop` | **`gpudoc`** |
+| :--- | :---: | :---: | :---: |
+| Windows per-process VRAM (no `N/A`) | ❌ | Partial | ✅ Native PDH Dedicated & Shared |
+| Silent Windows WDDM RAM-spill guard | ❌ | ❌ | ✅ Blocks sluggish system-RAM overflow |
+| Zero-invasion **OOM line-number coroner** | ❌ | ❌ | ✅ Pinpoints `file.py:line` + source |
+| Graceful VRAM cleaner (`Ollama` + `Wallpaper`) | ❌ | ❌ | ✅ Pauses & auto-restores on exit |
+| Zero-download LLM VRAM estimator (`can`) | ❌ | ❌ | ✅ Uses ~2 KB `config.json` |
+| PyTorch VRAM anatomy & batch auto-tuner (`fit`) | ❌ | ❌ | ✅ FP32 / AMP / GradCkpt + TL;DR |
+| Native stdio **MCP Server** for AI Agents | ❌ | ❌ | ✅ Cursor / Claude Code / Antigravity |
+| Full bilingual UI (`English` / `中文`) | ❌ | ❌ | ✅ Auto-detects OS locale |
 
 ---
 
-## Quick Installation
+## Quick Start
 
 ```bash
-git clone https://github.com/<your-username>/vramdoc.git
-cd vramdoc
-pip install -e . --no-build-isolation --no-deps
+pip install gpudoc
+# Or install directly from source:
+pip install -e ".[dev]" --no-build-isolation
 ```
 
-> **Tip for PowerShell users**: Add `Set-Alias vramdoc "<your-python-env>\Scripts\vramdoc.exe"` to your `$PROFILE` so typing `vramdoc` anywhere wakes the interactive console!
+Run `gpudoc` in any terminal to launch the **Agent-style interactive console** (`gpudoc › `), or invoke commands directly:
+
+```bash
+gpudoc --oneshot               # Instant grouped VRAM scan (no torch needed, <0.8s)
+gpudoc scan --all --cmd        # Multi-GPU Linux server scan + zombie detection + cleanest GPU
+gpudoc ui                      # Full-screen interactive GPU cockpit TUI
+gpudoc watch --duration 0      # Live animated bottleneck/leak/throttle monitor
+gpudoc doctor                  # Scan + 3s live GPU telemetry checkup
+gpudoc clean --dry-run         # Preview safe Ollama unload & Wallpaper Engine pause
+gpudoc boost train.py          # Clear VRAM, watch/coroner run, restore wallpaper on exit
+gpudoc run train.py            # Zero-invasion OOM Post-Mortem coroner
+gpudoc can qwen2.5-7b          # 0-download feasibility & max safe Q4 context length
+gpudoc bench --quick           # Empirical GEMM TFLOPS, VRAM BW, PCIe H2D & Ridge Points
+gpudoc fit --preset resnet50   # PyTorch VRAM breakdown & safe batch auto-tuner
+gpudoc mcp --print-config      # Print MCP config for Cursor / Claude Code / Antigravity
+```
 
 ---
 
-## Verified Showcase on RTX 3060 12GB
+## Real Verified Showcase (RTX 3060 12GB)
 
-### 1. Zero-Invasion OOM Post-Mortem (`vramdoc run examples/leaky_oom_demo.py`)
+### 1. Zero-Invasion OOM Post-Mortem Coroner (`gpudoc run examples/leaky_oom_demo.py`)
+No code edits required. Pass any `.py` script directly and `gpudoc` pinpoints the leaking or un-guarded `torch.no_grad()` line:
 ```text
-OOM 显存验尸官 — 案发现场精准定位
-疑似计算图持续泄漏（同一行代码反复累积张量/未调 .item()）
+OOM Post-Mortem Coroner — Crash Root Cause
+Autograd graph / tensor leak detected (repeatedly accumulating tensors at one line)
 
-主要涉案代码位置（按崩溃瞬间活跃显存排序）：
+Top active GPU allocations at crash moment:
   1. examples/leaky_oom_demo.py:21 in train_with_leak()  (2136.1 MiB, 134 blocks)
           20 |     for step in range(200):
       >   21 |         out = model(x)
@@ -43,39 +77,32 @@ OOM 显存验尸官 — 案发现场精准定位
           23 |         # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!
           24 |         loss_history.append(loss)
 ```
+Also catches validation loops missing `with torch.no_grad():` (`examples/missing_nograd_oom_demo.py` -> `MISSING_NO_GRAD`).
 
-### 2. Zero-Download Estimator (`vramdoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`)
+### 2. Zero-Download Model Estimator (`gpudoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`)
 ![Can I Run Qwen2.5-7B](assets/can_i_run_qwen7b.svg)
 
-### 3. PyTorch Auto-Tuner (`vramdoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`)
+### 3. PyTorch Batch & Speed Auto-Tuner (`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`)
 ![Fit ResNet50](assets/fit_resnet50.svg)
 
-### 4. Give Your AI Coding Agent GPU Vision (`vramdoc mcp --print-config`)
-Paste the JSON output from `vramdoc mcp --print-config` into Cursor, Claude Code, or Antigravity so your agent can call `vramdoc_scan`, `vramdoc_watch`, `vramdoc_can_i_run`, `vramdoc_bench`, and `vramdoc_fit` directly.
+### 4. Give Your AI Coding Agent GPU Vision (`gpudoc mcp`)
+Run `gpudoc mcp --print-config` and paste the JSON into Cursor, Claude Code, or Antigravity to expose `gpudoc_scan`, `gpudoc_watch`, `gpudoc_can_i_run`, `gpudoc_bench`, and `gpudoc_fit` directly to your AI assistant.
 
 ---
 
-## CLI Reference
+## Python API (2-Line Integration)
 
-```bash
-vramdoc                                        # Launch Agent-style interactive console (--oneshot for quick scan)
-vramdoc scan [--all --cmd]                     # Grouped VRAM attribution (multi-GPU server zombie detector)
-vramdoc doctor                                 # Scan + 3s live GPU telemetry checkup
-vramdoc watch [--duration 0]                   # Live animated monitor (0 = continuous until Ctrl+C)
-vramdoc ui                                     # Full-screen interactive GPU cockpit TUI
-vramdoc clean [--dry-run]                      # Gracefully unload Ollama & pause Wallpaper Engine
-vramdoc boost train.py --epochs 10             # Clear VRAM, run with OOM coroner, restore wallpaper on exit
-vramdoc run train.py                           # Zero-invasion OOM coroner & telemetry
-vramdoc can Qwen/Qwen2.5-7B-Instruct           # Short alias for `can-i-run` (0-download feasibility)
-vramdoc bench --quick --export bench.svg       # Empirical GEMM TFLOPS, VRAM & PCIe BW
-vramdoc fit --preset gpt2_small --export g.svg # PyTorch VRAM anatomy & batch auto-tuner
-vramdoc mcp --print-config                     # Print MCP server config for AI Agents
-```
+```python
+import torch, torch.nn as nn, torch.nn.functional as F
+import gpudoc
 
-## Running Tests
-
-```bash
-pytest tests -v
+report = gpudoc.diagnose(
+    lambda: nn.Sequential(nn.Linear(1024, 2048), nn.GELU(), nn.Linear(2048, 10)),
+    input_fn=lambda bs, dev: (torch.randn(bs, 1024, device=dev), torch.randint(0, 10, (bs,), device=dev)),
+    loss_fn=F.cross_entropy,
+    name="MyMLP",
+)
+print(report.recommended_recipe, "grad_accum=", report.recommended_grad_accum)
 ```
 
 ## License

@@ -1,4 +1,4 @@
-"""Live GPU & host slowdown detector (`vramdoc watch`).
+"""Live GPU & host slowdown detector (`gpudoc watch`).
 
 Samples GPU utilization, memory controller usage, SM clocks, NVML hardware
 throttle reasons, VRAM growth trend, and host CPU/noisy-neighbor contention
@@ -14,12 +14,12 @@ from typing import Any, Callable, Optional
 
 import psutil
 
-from vramdoc.scanner import get_gpu_info, get_process_vram, get_throttle_reasons, get_windows_process_vram
+from gpudoc.scanner import get_gpu_info, get_process_vram, get_throttle_reasons, get_windows_process_vram
 
 
 @dataclass
 class WatchSample:
-    """Single telemetry snapshot during ``vramdoc watch``."""
+    """Single telemetry snapshot during ``gpudoc watch``."""
 
     t_sec: float
     gpu_util_pct: float
@@ -67,7 +67,7 @@ class SlowdownFinding:
 
 @dataclass
 class WatchReport:
-    """Aggregated telemetry and root-cause findings for ``vramdoc watch``."""
+    """Aggregated telemetry and root-cause findings for ``gpudoc watch``."""
 
     device_index: int
     device_name: str
@@ -256,7 +256,7 @@ def analyze_watch_samples(
                 code="WDDM_SHARED_SPILL",
                 title=f"Target PID spilled {max_shared:.0f} MB into Windows Shared GPU Memory",
                 detail="Overflowing dedicated VRAM into system RAM over PCIe causes severe step-time slowdowns.",
-                fix="Lower batch size or run `vramdoc fit` to find safe physical VRAM boundaries.",
+                fix="Lower batch size or run `gpudoc fit` to find safe physical VRAM boundaries.",
                 meta={"max_shared": max_shared},
             )
         )
@@ -294,7 +294,7 @@ def analyze_watch_samples(
                     code="DESKTOP_GRAPHICS_ONLY",
                     title=f"No Python/AI compute process active (desktop/GUI GPU load avg {avg_gpu}%)",
                     detail=f"GPU activity (peak {max_gpu:.0f}%) comes from GUI/desktop apps rather than a training job.",
-                    fix="Run `vramdoc scan` to inspect GUI consumers (e.g. Wallpaper Engine, browsers) before starting training.",
+                    fix="Run `gpudoc scan` to inspect GUI consumers (e.g. Wallpaper Engine, browsers) before starting training.",
                     meta={"avg_gpu": avg_gpu, "max_gpu": max_gpu, "has_compute": False},
                 )
             )
@@ -305,7 +305,7 @@ def analyze_watch_samples(
                     code="IDLE_GPU",
                     title="No active GPU compute load observed during watch window",
                     detail=f"Max GPU utilization was {max_gpu:.0f}% (VRAM in use: {vram_end:.0f} MB).",
-                    fix="Run `vramdoc watch --pid <PID>` while a training script is active to diagnose runtime slowdowns.",
+                    fix="Run `gpudoc watch --pid <PID>` while a training script is active to diagnose runtime slowdowns.",
                     meta={"max_gpu": max_gpu, "vram_end": vram_end, "has_compute": False},
                 )
             )
@@ -341,7 +341,7 @@ def analyze_watch_samples(
                 code="HEALTHY",
                 title=f"GPU compute pipeline looks healthy (avg util {avg_gpu}%)",
                 detail="No thermal throttling, memory leak trend, or severe GPU starvation detected.",
-                fix="Keep monitoring or run `vramdoc fit` to verify precision/batch headroom.",
+                fix="Keep monitoring or run `gpudoc fit` to verify precision/batch headroom.",
                 meta={"avg_gpu": avg_gpu},
             )
         )

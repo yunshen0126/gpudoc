@@ -1,4 +1,4 @@
-"""Graceful VRAM booster & cleaner (`vramdoc clean` / `vramdoc boost`).
+"""Graceful VRAM booster & cleaner (`gpudoc clean` / `gpudoc boost`).
 
 Reclaims GPU memory safely without killing user documents or OS shells:
 - Unloads idle Ollama models via local HTTP API (`keep_alive: 0`).
@@ -19,7 +19,7 @@ from typing import Iterator, Optional
 
 import psutil
 
-from vramdoc.scanner import scan_gpu
+from gpudoc.scanner import scan_gpu
 
 
 @dataclass

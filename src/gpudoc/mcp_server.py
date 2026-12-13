@@ -1,4 +1,4 @@
-"""Zero-dependency stdio MCP Server (`vramdoc mcp`) for AI Coding Agents.
+"""Zero-dependency stdio MCP Server (`gpudoc mcp`) for AI Coding Agents.
 
 Implements JSON-RPC 2.0 over stdio (MCP protocol 2024-11-05) so Cursor,
 Claude Code, Antigravity, and other agents can inspect live GPU/VRAM state.
@@ -10,13 +10,13 @@ import json
 import sys
 from typing import Any, Optional
 
-from vramdoc import __version__
+from gpudoc import __version__
 
 PROTOCOL_VERSION = "2024-11-05"
 
 TOOLS_SPEC: list[dict[str, Any]] = [
     {
-        "name": "vramdoc_scan",
+        "name": "gpudoc_scan",
         "description": "Inspect real per-process GPU VRAM usage (works on Windows WDDM and Linux multi-GPU servers), detect VRAM assassins and zombie holders, and recommend the cleanest GPU.",
         "inputSchema": {
             "type": "object",
@@ -27,7 +27,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "vramdoc_watch",
+        "name": "gpudoc_watch",
         "description": "Sample live GPU/CPU telemetry to diagnose thermal throttling, power caps, GPU starvation (DataLoader bottleneck), VRAM leaks, or noisy neighbors.",
         "inputSchema": {
             "type": "object",
@@ -39,7 +39,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "vramdoc_can_i_run",
+        "name": "gpudoc_can_i_run",
         "description": "Zero-download VRAM feasibility check for LLMs/Diffusion/Audio models across FP16, INT8, Q4, LoRA, QLoRA, and Full Fine-Tune, plus max safe Q4 context length.",
         "inputSchema": {
             "type": "object",
@@ -54,7 +54,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "vramdoc_bench",
+        "name": "gpudoc_bench",
         "description": "Measure empirical GEMM TFLOPS (FP32/TF32/FP16/BF16), VRAM copy bandwidth, PCIe H2D pageable vs pinned speed, and Roofline Ridge Points.",
         "inputSchema": {
             "type": "object",
@@ -65,7 +65,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "vramdoc_fit",
+        "name": "gpudoc_fit",
         "description": "Profile PyTorch VRAM anatomy, find WDDM spill-safe max batch sizes across FP32/AMP/GradCkpt, and return actionable prescriptions.",
         "inputSchema": {
             "type": "object",
@@ -82,15 +82,15 @@ TOOLS_SPEC: list[dict[str, Any]] = [
 
 
 def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
-    if name == "vramdoc_scan":
-        from vramdoc.scanner import scan_all_gpus, scan_gpu
+    if name == "gpudoc_scan":
+        from gpudoc.scanner import scan_all_gpus, scan_gpu
 
         if args.get("all_gpus"):
             return {"gpus": [r.to_dict() for r in scan_all_gpus()]}
         return scan_gpu(device_index=int(args.get("device", 0))).to_dict()
 
-    if name == "vramdoc_watch":
-        from vramdoc.watcher import watch_gpu
+    if name == "gpudoc_watch":
+        from gpudoc.watcher import watch_gpu
 
         dur = min(max(float(args.get("duration", 3.0)), 0.5), 30.0)
         pid_val = args.get("pid")
@@ -102,8 +102,8 @@ def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         )
         return rep.to_dict(include_samples=False)
 
-    if name == "vramdoc_can_i_run":
-        from vramdoc.estimator import estimate_can_i_run
+    if name == "gpudoc_can_i_run":
+        from gpudoc.estimator import estimate_can_i_run
 
         vram_val = args.get("vram_gb")
         rep = estimate_can_i_run(
@@ -115,8 +115,8 @@ def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         )
         return rep.to_dict()
 
-    if name == "vramdoc_bench":
-        from vramdoc.benchmark import run_benchmark
+    if name == "gpudoc_bench":
+        from gpudoc.benchmark import run_benchmark
 
         rep = run_benchmark(
             device_index=int(args.get("device", 0)),
@@ -125,9 +125,9 @@ def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         )
         return rep.to_dict()
 
-    if name == "vramdoc_fit":
-        from vramdoc.presets import get_preset, load_custom_target
-        from vramdoc.profiler import diagnose
+    if name == "gpudoc_fit":
+        from gpudoc.presets import get_preset, load_custom_target
+        from gpudoc.profiler import diagnose
 
         preset = args.get("preset")
         target = args.get("target")
@@ -159,7 +159,7 @@ def handle_jsonrpc_message(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
             result = {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "vramdoc", "version": __version__},
+                "serverInfo": {"name": "gpudoc", "version": __version__},
             }
         elif method == "ping":
             result = {}
@@ -201,9 +201,9 @@ def get_mcp_client_config() -> dict[str, Any]:
     """Return ready-to-paste MCP client configuration for Cursor/Claude/Antigravity."""
     return {
         "mcpServers": {
-            "vramdoc": {
+            "gpudoc": {
                 "command": sys.executable,
-                "args": ["-m", "vramdoc.cli", "mcp"],
+                "args": ["-m", "gpudoc.cli", "mcp"],
             }
         }
     }
@@ -242,7 +242,7 @@ def serve_stdio() -> None:
         try:
             msg = json.loads(raw_json)
         except json.JSONDecodeError as exc:
-            sys.stderr.write(f"[vramdoc mcp] invalid json: {exc}\n")
+            sys.stderr.write(f"[gpudoc mcp] invalid json: {exc}\n")
             sys.stderr.flush()
             continue
 

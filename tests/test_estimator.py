@@ -1,8 +1,8 @@
-"""Tests for vramdoc.estimator (zero-download can-i-run)."""
+"""Tests for gpudoc.estimator (zero-download can-i-run)."""
 
 import json
 
-from vramdoc.estimator import estimate_can_i_run, resolve_model_spec, spec_from_hf_config
+from gpudoc.estimator import estimate_can_i_run, resolve_model_spec, spec_from_hf_config
 
 
 def test_builtin_qwen7b_on_12gb_vs_24gb():

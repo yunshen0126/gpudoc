@@ -1,7 +1,7 @@
-"""Intentional autograd-graph leak demo to showcase `vramdoc run` OOM Post-Mortem Coroner.
+"""Intentional autograd-graph leak demo to showcase `gpudoc run` OOM Post-Mortem Coroner.
 
 Run with:
-    vramdoc run python examples/leaky_oom_demo.py
+    gpudoc run python examples/leaky_oom_demo.py
 """
 
 import torch

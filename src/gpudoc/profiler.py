@@ -12,8 +12,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from vramdoc.benchmark import HardwareBenchmark, load_cached_benchmark, run_benchmark
-from vramdoc.scanner import ScanReport, get_current_process_shared_vram_mb, scan_gpu
+from gpudoc.benchmark import HardwareBenchmark, load_cached_benchmark, run_benchmark
+from gpudoc.scanner import ScanReport, get_current_process_shared_vram_mb, scan_gpu
 
 
 @dataclass
@@ -104,7 +104,7 @@ class Prescription:
 
 @dataclass
 class DiagnosisReport:
-    """Complete vramdoc diagnosis output."""
+    """Complete gpudoc diagnosis output."""
 
     model_name: str
     param_count: int
@@ -893,7 +893,7 @@ def diagnose(
 ) -> DiagnosisReport:
     """Run full VRAM diagnosis, safe batch search, and optimization recommendations."""
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is not available; vramdoc fit requires an NVIDIA GPU.")
+        raise RuntimeError("CUDA is not available; gpudoc fit requires an NVIDIA GPU.")
 
     if isinstance(spec_or_model_fn, FitSpec):
         spec = spec_or_model_fn
