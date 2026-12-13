@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 from gpudoc.mcp_server import get_mcp_client_config, handle_jsonrpc_message
 
@@ -59,12 +60,13 @@ def test_mcp_stdio_subprocess_roundtrip():
     assert lines[0]["id"] == 1
     assert len(lines[1]["result"]["tools"]) == 7
 
+    demo_path = str(Path(__file__).resolve().parent.parent / "examples" / "leaky_oom_demo.py")
     fix_resp = handle_jsonrpc_message(
         {
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
-            "params": {"name": "gpudoc_fix_preview", "arguments": {"script_path": "D:/Antigravity/gpudoc_lab/examples/leaky_oom_demo.py"}},
+            "params": {"name": "gpudoc_fix_preview", "arguments": {"script_path": demo_path}},
         }
     )
     assert fix_resp["result"]["isError"] is False

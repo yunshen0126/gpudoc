@@ -4,7 +4,7 @@
 
 **面向开发者与 AI Coding Agent 的全能显卡 & 显存医生。**
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10-3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Native](https://img.shields.io/badge/MCP-Native%20Server-purple.svg)](#-给-ai-coding-agent-装上显卡外眼gpudoc-mcp)
 [![Bilingual](https://img.shields.io/badge/i18n-English%20%7C%20%E4%B8%AD%E6%96%87-cyan.svg)](README.md)
@@ -33,6 +33,21 @@
 * **多卡 Web 实时仪表盘 (`gpudoc serve`)**：浏览器打开即可看多卡历史曲线、搜索过滤进程、安全清场，还内置交互式大模型显存估算与启动命令生成器（支持 `--token` 鉴权与中英切换）。
 * **训前清场与训后恢复 (`gpudoc run --boost`)**：运行前卸载空闲 Ollama 模型、暂停动态壁纸，任务结束或 `Ctrl+C` 退出后自动恢复壁纸。
 * **原生 MCP Server (`gpudoc mcp`)**：一行配置接入 Cursor、Claude Code 或 Antigravity，让编码助手直接读取真机显存、诊断瓶颈与预览修复方案。
+
+---
+
+## 支持的显卡、系统与 Python 版本
+
+兼容 **Python 3.10 – 3.13** 以及 **Windows / Linux / macOS**：
+
+| 硬件与平台 | 显存雷达 / 实时监控 / Web / 模型估算 (`scan` / `watch` / `ui` / `serve` / `can` / `launch`) | AST 源码审计修复 (`fix`) | PyTorch 压测 / 寻优 / OOM 验尸 (`bench` / `fit` / `run`) |
+| :--- | :---: | :---: | :---: |
+| **NVIDIA 显卡 (GTX 10/16, RTX 20/30/40/50, T4/A100/H100)** | ✅ NVML + `nvidia-smi` + Win PDH | ✅ | ✅ 完整支持（老卡自动跳过不支持的 BF16/TF32） |
+| **AMD 显卡 (Linux ROCm)** | ✅ `rocm-smi` + `HIP_VISIBLE_DEVICES` | ✅ | ✅ 兼容 PyTorch ROCm 后端 |
+| **AMD Radeon / Intel Arc (Windows)** | ✅ 读取注册表物理显存 + PDH 分进程占用 | ✅ | 仅靠 Windows 原生显示驱动无法跑 CUDA 探针（需 PyTorch GPU 后端） |
+| **Intel Arc / 数据中心 GPU (Linux)** | ✅ `xpu-smi discovery --json` | ✅ | 仅监控与模型估算，CUDA 探针需 GPU 后端 |
+| **Apple Silicon (M1 / M2 / M3 / M4 macOS)** | ✅ 读取统一内存估算（约 75% 可用上限） | ✅ | 静态修复、显存计算与启动推荐全支持；CUDA 探针不适用 |
+| **无显卡 / 云端 CI 服务器** | ✅ 传 `--vram-gb` 即可算显存与出启动命令 | ✅ | 无需安装 `torch` 即可运行核心工具 |
 
 ---
 

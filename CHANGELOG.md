@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.3.0 — 2026-12-13
+- **Multi-Vendor GPU Adaptation**:
+  - Added Linux AMD ROCm adapter (`rocm-smi --json` parser + `HIP_VISIBLE_DEVICES` / `ROCR_VISIBLE_DEVICES` index mapping).
+  - Added Linux Intel Arc / Data Center GPU adapter (`xpu-smi discovery --json`).
+  - Added native Windows WDDM non-NVIDIA adapter (Registry 64-bit `HardwareInformation.qwMemorySize` + PDH per-process Dedicated/Shared VRAM attribution) so AMD Radeon and Intel Arc GPUs work on Windows without extra drivers, while filtering out virtual display adapters.
+  - Added non-NVML telemetry fallback in `watcher.py` so `watch`, `serve`, and `trace` stream live stats across AMD ROCm, Intel XPU, Apple Silicon, and Windows WDDM.
+  - Added safe `torch.cuda.is_bf16_supported()` and TF32/ROCm guards in `benchmark.py` & `profiler.py` for older NVIDIA GPUs (Pascal GTX 10xx / Turing RTX 20xx) and PyTorch ROCm builds, plus lazy `torch` loading in `benchmark.py`.
+  - Fixed a ~79s Windows startup stall in `watch`/`doctor` caused by `psutil.process_iter([])` fetching all process handles/env metadata instead of `psutil.process_iter()`.
+- **100% Torch-Free & Headless CI Green Guarantee**:
+  - Expanded GitHub Actions matrix to `ubuntu-latest`, `windows-latest`, and `macos-latest` across Python `3.10`, `3.11`, `3.12`, and `3.13`, plus `ruff` linting and wheel `sitecustomize.py` packaging verification.
+  - Fixed all hardcoded local paths, unguarded CUDA/torch test imports, and added `?vram_gb=` fallback on `GET /api/can`.
+- **Adapter & Stress Test Suites**:
+  - Added `tests/test_gpu_adapters.py` and `tests/test_stress.py` (20-thread HTTP concurrency on `serve`, 50-file AST directory fixer idempotency, 10,000-point `trace` HTML benchmark, and full built-in LLM tier matrix).
+
 ## v2.2.0 — 2026-12-13
 - **Precision OLED Web Cockpit & Microscope Overhaul**:
   - Redesigned `gpudoc serve` with a Precision OLED Hardware Telemetry UI (`tabular-nums`, Retina `<canvas>` oscilloscope, live process search filter, destructive-action confirmation, full `中文 / EN` toggle, and built-in **Model Fit & Launch Calculator** powered by new `GET /api/can`).

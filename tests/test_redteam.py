@@ -7,6 +7,7 @@ import urllib.request
 from pathlib import Path
 
 from click.testing import CliRunner
+
 from gpudoc.cli import main
 from gpudoc.fixer import fix_directory
 from gpudoc.server import create_server
@@ -84,7 +85,7 @@ def test_server_api_can_endpoint_and_auth():
             assert err.code == 401
 
         req = urllib.request.Request(
-            f"{base}/api/can?model=qwen2.5-7b&offline=1",
+            f"{base}/api/can?model=qwen2.5-7b&offline=1&vram_gb=12",
             headers={"Authorization": "Bearer tok999"},
         )
         with urllib.request.urlopen(req) as resp:
@@ -93,6 +94,16 @@ def test_server_api_can_endpoint_and_auth():
             assert data["model"]["name"] == "Qwen2.5-7B"
             assert len(data["scenarios"]) >= 3
             assert data["primary_plan"]["engine"] in ("ollama", "llama-server", "vllm")
+
+        try:
+            bad_req = urllib.request.Request(
+                f"{base}/api/can?model=qwen2.5-7b&offline=1&vram_gb=abc",
+                headers={"Authorization": "Bearer tok999"},
+            )
+            urllib.request.urlopen(bad_req)
+            raise AssertionError("Expected 400")
+        except urllib.error.HTTPError as err:
+            assert err.code == 400
     finally:
         stop_ev.set()
         httpd.shutdown()

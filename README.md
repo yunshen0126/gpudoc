@@ -4,7 +4,7 @@
 
 **The GPU & VRAM Doctor for Humans & AI Coding Agents.**
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10-3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP Native](https://img.shields.io/badge/MCP-Native%20Server-purple.svg)](#-give-your-ai-coding-agent-gpu-vision-gpudoc-mcp)
 [![Bilingual](https://img.shields.io/badge/i18n-English%20%7C%20%E4%B8%AD%E6%96%87-cyan.svg)](README_zh.md)
@@ -38,6 +38,21 @@ Stop guessing PyTorch batch sizes, hunting invisible Windows `nvidia-smi` `N/A` 
 | PyTorch VRAM anatomy & batch auto-tuner (`fit`) | ❌ | ❌ | ✅ FP32 / AMP / GradCkpt + TL;DR |
 | Native stdio **MCP Server** for AI Agents | ❌ | ❌ | ✅ 7 tools for Cursor / Claude Code / Antigravity |
 | Full bilingual UI (`English` / `中文`) | ❌ | ❌ | ✅ Auto-detects OS locale |
+
+---
+
+## Hardware & OS Compatibility
+
+Tested on **Python 3.10 – 3.13** across **Windows 10/11, Linux, and macOS**:
+
+| Hardware / Platform | Telemetry & Radar (`scan` / `watch` / `ui` / `serve` / `can` / `launch`) | AST Fixer (`fix`) | PyTorch Profiling (`bench` / `fit` / OOM Coroner) |
+| :--- | :---: | :---: | :---: |
+| **NVIDIA (GTX 10/16, RTX 20/30/40/50, A100/H100/T4/L40S)** | ✅ NVML + `nvidia-smi` + Win PDH | ✅ | ✅ CUDA (`fit` skips BF16 on Pascal/Turing safely) |
+| **AMD Radeon / Instinct (Linux ROCm)** | ✅ `rocm-smi --json` + `HIP_VISIBLE_DEVICES` | ✅ | ✅ PyTorch ROCm (`torch.version.hip`) |
+| **AMD Radeon / Intel Arc (Windows WDDM)** | ✅ Native Registry VRAM + Win PDH per-process | ✅ | Requires CUDA or ZLUDA/DirectML-to-CUDA bridge |
+| **Intel Arc / Data Center GPU (Linux)** | ✅ `xpu-smi discovery --json` | ✅ | Requires PyTorch CUDA/ROCm backend for `fit`/`bench` |
+| **Apple Silicon (M1 / M2 / M3 / M4 macOS)** | ✅ Unified Memory (~75% GPU budget) | ✅ | CPU/Metal `can`/`launch`/`fix`; CUDA profiler not applicable |
+| **CPU-only / Headless CI** | ✅ `can --vram-gb`, `launch --vram-gb`, `mcp`, `serve` | ✅ | Cleanly skipped without `torch` |
 
 ---
 

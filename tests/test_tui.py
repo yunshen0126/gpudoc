@@ -1,6 +1,7 @@
 """Smoke test for `gpudoc ui --once`."""
 
 from click.testing import CliRunner
+
 from gpudoc.cli import main
 
 

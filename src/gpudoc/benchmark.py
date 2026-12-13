@@ -7,9 +7,10 @@ import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
 
-import torch
+if TYPE_CHECKING:
+    pass
 
 _CACHE_PATH = Path.home() / ".gpudoc" / "hardware_profile.json"
 
@@ -72,8 +73,10 @@ class HardwareBenchmark:
 
 
 def _measure_gemm_tflops(
-    device: torch.device, dtype: torch.dtype, size: int, warmup: int, iters: int
+    device: Any, dtype: Any, size: int, warmup: int, iters: int
 ) -> float:
+    import torch
+
     a = torch.randn((size, size), device=device, dtype=dtype)
     b = torch.randn((size, size), device=device, dtype=dtype)
     for _ in range(warmup):
@@ -96,8 +99,10 @@ def _measure_gemm_tflops(
 
 
 def _measure_vram_bw_gbs(
-    device: torch.device, size_mb: int, warmup: int, iters: int
+    device: Any, size_mb: int, warmup: int, iters: int
 ) -> float:
+    import torch
+
     num_floats = (size_mb * 1024 * 1024) // 4
     src = torch.empty(num_floats, device=device, dtype=torch.float32)
     dst = torch.empty(num_floats, device=device, dtype=torch.float32)
@@ -123,8 +128,10 @@ def _measure_vram_bw_gbs(
 
 
 def _measure_pcie_h2d_gbs(
-    device: torch.device, size_mb: int, pinned: bool, warmup: int, iters: int
+    device: Any, size_mb: int, pinned: bool, warmup: int, iters: int
 ) -> float:
+    import torch
+
     num_floats = (size_mb * 1024 * 1024) // 4
     host = torch.empty(num_floats, dtype=torch.float32, pin_memory=pinned)
     host.fill_(1.0)
@@ -178,12 +185,15 @@ def run_benchmark(
     cache_path: Path = _CACHE_PATH,
 ) -> HardwareBenchmark:
     """Measure real GEMM TFLOPS, VRAM bandwidth, PCIe H2D bandwidth, and Ridge Points."""
+    import torch
+
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is not available; gpudoc bench requires an NVIDIA GPU.")
+        raise RuntimeError("CUDA/ROCm GPU is not available; gpudoc bench requires PyTorch with GPU support.")
 
     device = torch.device(f"cuda:{device_index}")
     props = torch.cuda.get_device_properties(device)
     cc_str = f"{props.major}.{props.minor}"
+    is_rocm = bool(getattr(torch.version, "hip", None))
 
     gemm_size = 2048 if quick else 4096
     gemm_warmup = 3
@@ -197,10 +207,12 @@ def run_benchmark(
     pcie_pinned = _measure_pcie_h2d_gbs(device, size_mb=pcie_mb, pinned=True, warmup=1, iters=io_iters)
 
     precisions: list[PrecisionBench] = []
-    orig_tf32 = torch.backends.cuda.matmul.allow_tf32
+    cuda_matmul = getattr(getattr(torch.backends, "cuda", None), "matmul", None)
+    orig_tf32 = getattr(cuda_matmul, "allow_tf32", False)
     try:
         # Strict FP32
-        torch.backends.cuda.matmul.allow_tf32 = False
+        if cuda_matmul is not None and hasattr(cuda_matmul, "allow_tf32"):
+            cuda_matmul.allow_tf32 = False
         fp32_tflops = _measure_gemm_tflops(device, torch.float32, gemm_size, gemm_warmup, gemm_iters)
         precisions.append(
             PrecisionBench(
@@ -210,40 +222,55 @@ def run_benchmark(
             )
         )
 
-        # TF32 (Ampere+ CC >= 8.0)
-        if props.major >= 8:
-            torch.backends.cuda.matmul.allow_tf32 = True
-            tf32_tflops = _measure_gemm_tflops(device, torch.float32, gemm_size, gemm_warmup, gemm_iters)
+        # TF32 (Ampere+ CC >= 8.0 on NVIDIA)
+        if props.major >= 8 and not is_rocm and cuda_matmul is not None:
+            try:
+                cuda_matmul.allow_tf32 = True
+                tf32_tflops = _measure_gemm_tflops(device, torch.float32, gemm_size, gemm_warmup, gemm_iters)
+                precisions.append(
+                    PrecisionBench(
+                        precision="tf32",
+                        tflops=tf32_tflops,
+                        ridge_point_flops_per_byte=round((tf32_tflops * 1000.0) / max(vram_bw, 1e-6), 1),
+                    )
+                )
+            except RuntimeError:
+                pass
+
+        # FP16 Tensor Core / Matrix Core
+        try:
+            fp16_tflops = _measure_gemm_tflops(device, torch.float16, gemm_size, gemm_warmup, gemm_iters)
             precisions.append(
                 PrecisionBench(
-                    precision="tf32",
-                    tflops=tf32_tflops,
-                    ridge_point_flops_per_byte=round((tf32_tflops * 1000.0) / max(vram_bw, 1e-6), 1),
+                    precision="fp16",
+                    tflops=fp16_tflops,
+                    ridge_point_flops_per_byte=round((fp16_tflops * 1000.0) / max(vram_bw, 1e-6), 1),
                 )
             )
+        except RuntimeError:
+            pass
 
-        # FP16 Tensor Core
-        fp16_tflops = _measure_gemm_tflops(device, torch.float16, gemm_size, gemm_warmup, gemm_iters)
-        precisions.append(
-            PrecisionBench(
-                precision="fp16",
-                tflops=fp16_tflops,
-                ridge_point_flops_per_byte=round((fp16_tflops * 1000.0) / max(vram_bw, 1e-6), 1),
-            )
-        )
-
-        # BF16 Tensor Core
-        if torch.cuda.is_bf16_supported():
-            bf16_tflops = _measure_gemm_tflops(device, torch.bfloat16, gemm_size, gemm_warmup, gemm_iters)
-            precisions.append(
-                PrecisionBench(
-                    precision="bf16",
-                    tflops=bf16_tflops,
-                    ridge_point_flops_per_byte=round((bf16_tflops * 1000.0) / max(vram_bw, 1e-6), 1),
+        # BF16 Tensor Core / Matrix Core
+        bf16_ok = False
+        try:
+            bf16_ok = bool(torch.cuda.is_bf16_supported())
+        except Exception:
+            bf16_ok = False
+        if bf16_ok:
+            try:
+                bf16_tflops = _measure_gemm_tflops(device, torch.bfloat16, gemm_size, gemm_warmup, gemm_iters)
+                precisions.append(
+                    PrecisionBench(
+                        precision="bf16",
+                        tflops=bf16_tflops,
+                        ridge_point_flops_per_byte=round((bf16_tflops * 1000.0) / max(vram_bw, 1e-6), 1),
+                    )
                 )
-            )
+            except RuntimeError:
+                pass
     finally:
-        torch.backends.cuda.matmul.allow_tf32 = orig_tf32
+        if cuda_matmul is not None and hasattr(cuda_matmul, "allow_tf32"):
+            cuda_matmul.allow_tf32 = orig_tf32
         torch.cuda.empty_cache()
 
     result = HardwareBenchmark(

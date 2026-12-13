@@ -6,6 +6,7 @@ import sys
 from unittest.mock import patch
 
 import pytest
+
 from gpudoc.estimator import estimate_can_i_run
 from gpudoc.scanner import (
     GpuDeviceInfo,
@@ -30,9 +31,14 @@ def test_cuda_visible_devices_mapping(monkeypatch):
 
 
 def test_cpu_only_fallback_and_helpful_estimator_error():
-    with patch("pynvml.nvmlInit", side_effect=RuntimeError("no nvml")), patch(
-        "gpudoc.scanner._get_gpu_info_nvidia_smi", side_effect=FileNotFoundError("no nvidia-smi")
-    ), patch("gpudoc.scanner.get_apple_silicon_gpu_info", return_value=None):
+    with (
+        patch("pynvml.nvmlInit", side_effect=RuntimeError("no nvml")),
+        patch("gpudoc.scanner._get_gpu_info_nvidia_smi", side_effect=FileNotFoundError("no nvidia-smi")),
+        patch("gpudoc.scanner._get_gpu_info_rocm_smi", return_value=None),
+        patch("gpudoc.scanner._get_gpu_info_xpu_smi", return_value=None),
+        patch("gpudoc.scanner.get_apple_silicon_gpu_info", return_value=None),
+        patch("gpudoc.scanner._get_gpu_info_windows_wmi", return_value=None),
+    ):
         info = get_gpu_info(0)
         assert info.driver_model == "CPU"
         assert info.total_mb == 0.0

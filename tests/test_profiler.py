@@ -1,9 +1,10 @@
 """Tests for gpudoc.profiler."""
 
 import pytest
-import torch
-from gpudoc.presets import get_preset
-from gpudoc.profiler import diagnose, find_max_batch
+
+torch = pytest.importorskip("torch")
+from gpudoc.presets import get_preset  # noqa: E402
+from gpudoc.profiler import diagnose, find_max_batch  # noqa: E402
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")

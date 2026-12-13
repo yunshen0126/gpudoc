@@ -1,8 +1,11 @@
 """CLI smoke tests for gpudoc."""
 
 import json
+from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
+
 from gpudoc.cli import main
 
 
@@ -28,7 +31,7 @@ def test_cli_help_and_version():
 
     ver = runner.invoke(main, ["--version"])
     assert ver.exit_code == 0
-    assert "2.2.0" in ver.output
+    assert "2.3.0" in ver.output
 
 
 def test_cli_new_v03_commands():
@@ -49,7 +52,8 @@ def test_cli_new_v03_commands():
     assert lnch.exit_code == 0
     assert json.loads(lnch.output)["selected_engine"] == "ollama"
 
-    fx = runner.invoke(main, ["fix", "D:/Antigravity/gpudoc_lab/examples/leaky_oom_demo.py", "--json"])
+    demo_path = str(Path(__file__).resolve().parent.parent / "examples" / "leaky_oom_demo.py")
+    fx = runner.invoke(main, ["fix", demo_path, "--json"])
     assert fx.exit_code == 0
     assert len(json.loads(fx.output)["fixes"]) >= 1
 
@@ -101,6 +105,9 @@ def test_cli_scan_and_watch_json():
 
 
 def test_cli_bench_and_fit_json():
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA/ROCm GPU required")
     runner = CliRunner()
     b_res = runner.invoke(main, ["bench", "--quick", "--no-cache", "--json"])
     assert b_res.exit_code == 0

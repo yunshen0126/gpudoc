@@ -890,7 +890,7 @@ def diagnose(
 ) -> DiagnosisReport:
     """Run full VRAM diagnosis, safe batch search, and optimization recommendations."""
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is not available; gpudoc fit requires an NVIDIA GPU.")
+        raise RuntimeError("CUDA/ROCm GPU is not available; gpudoc fit requires PyTorch with GPU support.")
 
     if isinstance(spec_or_model_fn, FitSpec):
         spec = spec_or_model_fn
@@ -908,9 +908,8 @@ def diagnose(
 
     _prog("scan")
     scan = scan_gpu(device_index=device_index)
-    # Use the tighter of NVML free and torch mem_get_info
     torch_free_b, _ = torch.cuda.mem_get_info(device)
-    free_mb = min(scan.device.free_mb, _mib(torch_free_b))
+    free_mb = min(scan.device.free_mb, _mib(torch_free_b)) if scan.device.free_mb > 0 else _mib(torch_free_b)
     budget_mb = max(256.0, round(free_mb - headroom_mb, 1))
 
     probe_model = spec.model_fn()
@@ -919,14 +918,21 @@ def diagnose(
     del probe_model
     _cleanup_cuda(device)
 
+    def _bf16_ok() -> bool:
+        try:
+            return bool(torch.cuda.is_bf16_supported())
+        except Exception:
+            return False
+
+    bf16_ok = _bf16_ok()
     candidate_recipes: list[tuple[str, str, Optional[torch.dtype], bool]] = [
         ("fp32", "FP32 Baseline", None, False),
         ("amp_fp16", "AMP FP16 + Scaler", torch.float16, False),
     ]
-    if torch.cuda.is_bf16_supported():
+    if bf16_ok:
         candidate_recipes.append(("amp_bf16", "AMP BF16", torch.bfloat16, False))
     if has_ckpt:
-        ckpt_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        ckpt_dtype = torch.bfloat16 if bf16_ok else torch.float16
         ckpt_label = "AMP BF16 + GradCkpt" if ckpt_dtype == torch.bfloat16 else "AMP FP16 + GradCkpt"
         candidate_recipes.append(("amp_ckpt", ckpt_label, ckpt_dtype, True))
 

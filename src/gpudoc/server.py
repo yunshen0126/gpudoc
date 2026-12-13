@@ -461,7 +461,12 @@ async function runCanCheck() {
   const box = document.getElementById("can-result");
   if (!m) return;
   try {
-    const res = await fetch(apiUrl(`/api/can?model=${encodeURIComponent(m)}&offline=1`), {headers: apiHeaders()});
+    let extra = "";
+    const curGpu = latestStatus && Array.isArray(latestStatus.gpus) ? latestStatus.gpus.find(g => String((g.device || {}).index) === String(activeGpu)) : null;
+    if (!curGpu || !curGpu.device || Number(curGpu.device.total_mb || 0) <= 0) {
+      extra = "&vram_gb=12";
+    }
+    const res = await fetch(apiUrl(`/api/can?model=${encodeURIComponent(m)}&offline=1${extra}`), {headers: apiHeaders()});
     const data = await res.json();
     if (!res.ok) { box.innerHTML = `<div class="badge b-oom">${esc(data.error || "Error")}</div>`; return; }
     const pick = (data.scenarios || []).slice(0, 4).map(s => {
@@ -499,6 +504,7 @@ def create_server(
     history_by_gpu: dict[str, collections.deque[dict[str, Any]]] = {}
     cached_scans: list[dict[str, Any]] = []
     stop_event = threading.Event()
+    clean_lock = threading.Lock()
 
     def _collect_once() -> None:
         scans = scan_all_gpus()
@@ -549,11 +555,14 @@ def create_server(
 
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
 
         def _is_authorized(self, parsed_path: urllib.parse.ParseResult) -> bool:
             if not token:
@@ -609,10 +618,16 @@ def create_server(
                     self._send_json(400, {"error": "Missing query parameter: model"})
                     return
                 offline = (qs.get("offline") or ["1"])[0] != "0"
-                dev_idx = int((qs.get("device") or ["0"])[0] or 0)
+                vram_raw = (qs.get("vram_gb") or [""])[0].strip()
                 try:
-                    cir = estimate_can_i_run(model_q, device_index=dev_idx, allow_network=not offline)
-                    lp = build_launch_plan(model_q, device_index=dev_idx, allow_network=not offline, lang=lang)
+                    dev_idx = int((qs.get("device") or ["0"])[0] or 0)
+                    vram_gb = float(vram_raw) if vram_raw else None
+                except ValueError:
+                    self._send_json(400, {"error": "Invalid device or vram_gb parameter"})
+                    return
+                try:
+                    cir = estimate_can_i_run(model_q, device_index=dev_idx, vram_gb=vram_gb, allow_network=not offline)
+                    lp = build_launch_plan(model_q, device_index=dev_idx, vram_gb=vram_gb, allow_network=not offline, lang=lang)
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)})
                     return
@@ -638,21 +653,22 @@ def create_server(
                     except Exception:
                         body_data = {}
                 aggressive = bool(body_data.get("aggressive", False))
-                rep = clean_vram(
-                    dry_run=bool(body_data.get("dry_run", False)),
-                    include_zombies=aggressive,
-                    yes=aggressive,
-                )
-                try:
-                    _collect_once()
-                except Exception:
-                    pass
+                with clean_lock:
+                    rep = clean_vram(
+                        dry_run=bool(body_data.get("dry_run", False)),
+                        include_zombies=aggressive,
+                        yes=aggressive,
+                    )
                 self._send_json(200, rep.to_dict())
                 return
 
             self._send_json(404, {"error": "not_found"})
 
-    httpd = ThreadingHTTPServer((host, port), CockpitHandler)
+    class _CockpitHTTPServer(ThreadingHTTPServer):
+        request_queue_size = 128
+        daemon_threads = True
+
+    httpd = _CockpitHTTPServer((host, port), CockpitHandler)
     return httpd, stop_event, collector_thread
 
 

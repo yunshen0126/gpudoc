@@ -390,9 +390,9 @@ def watch_gpu(
     continuous = float(duration) == 0.0
     target_duration = 0.0 if continuous else max(interval, float(duration))
 
-    # Prime psutil CPU counters before sampling loop
+    # Prime psutil CPU counters before sampling loop (attrs=None avoids slow full as_dict!)
     psutil.cpu_percent(interval=None)
-    for proc in psutil.process_iter([]):
+    for proc in psutil.process_iter():
         try:
             proc.cpu_percent(interval=None)
         except Exception:

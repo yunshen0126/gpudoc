@@ -8,12 +8,14 @@ memory usage, and uses NVML on Linux.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 import psutil
 
@@ -266,8 +268,13 @@ def _get_gpu_info_nvidia_smi(device_index: int) -> GpuDeviceInfo:
 
 
 def resolve_physical_device_index(logical_index: int = 0) -> int:
-    """Map logical GPU index via ``CUDA_VISIBLE_DEVICES`` when integer indices are set."""
-    raw = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+    """Map logical GPU index via CUDA/HIP/ROCR visible device env vars when integer indices are set."""
+    raw = (
+        os.environ.get("CUDA_VISIBLE_DEVICES")
+        or os.environ.get("HIP_VISIBLE_DEVICES")
+        or os.environ.get("ROCR_VISIBLE_DEVICES")
+        or ""
+    ).strip()
     if not raw or raw.lower() in ("none", "-1"):
         return logical_index
     parts = [p.strip() for p in raw.split(",") if p.strip()]
@@ -277,6 +284,300 @@ def resolve_physical_device_index(logical_index: int = 0) -> int:
         except ValueError:
             return logical_index
     return logical_index
+
+
+_VIRTUAL_DISPLAY_KEYWORDS = (
+    "microsoft basic",
+    "hyper-v",
+    "remote display",
+    "virtual",
+    "parsec",
+    "gameviewer",
+    "idd",
+    "citrix",
+    "vmware",
+    "vbox",
+    "qxl",
+    "rdp",
+    "mirror",
+    "indirect display",
+)
+
+
+def _safe_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return float(str(val).strip().rstrip("%C"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_rocm_smi_json(raw: str, device_index: int = 0) -> Optional[GpuDeviceInfo]:
+    """Parse ``rocm-smi --showmeminfo vram --showuse --showtemp --showproductname --json``."""
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    cards = sorted(
+        (k for k in data if str(k).lower().startswith("card")),
+        key=lambda k: int(re.sub(r"\D+", "", str(k)) or "0"),
+    )
+    if not cards:
+        return None
+    key = f"card{device_index}" if f"card{device_index}" in data else (cards[device_index] if device_index < len(cards) else None)
+    if key is None:
+        return None
+    entry = data.get(key) or {}
+    if not isinstance(entry, dict):
+        return None
+
+    name = (
+        entry.get("Card Series")
+        or entry.get("Card series")
+        or entry.get("Card Model")
+        or entry.get("Card model")
+        or entry.get("Market Name")
+        or f"AMD ROCm GPU {device_index}"
+    )
+    total_b = _safe_float(entry.get("VRAM Total Memory (B)")) or 0.0
+    used_b = _safe_float(entry.get("VRAM Total Used Memory (B)")) or 0.0
+    if total_b <= 0.0:
+        return None
+    mib = 1024.0 * 1024.0
+    total_mb = round(total_b / mib, 1)
+    used_mb = round(min(total_b, max(0.0, used_b)) / mib, 1)
+    free_mb = round(max(0.0, total_mb - used_mb), 1)
+    util = _safe_float(entry.get("GPU use (%)"))
+    temp = _safe_float(
+        entry.get("Temperature (Sensor edge) (C)")
+        or entry.get("Temperature (Sensor junction) (C)")
+        or entry.get("Temperature (Sensor memory) (C)")
+    )
+    return GpuDeviceInfo(
+        index=device_index,
+        name=str(name).strip(),
+        total_mb=total_mb,
+        used_mb=used_mb,
+        free_mb=free_mb,
+        utilization_pct=util,
+        temperature_c=temp,
+        driver_model="ROCm",
+        driver_version=str(entry.get("Firmware Version") or "ROCm").strip(),
+    )
+
+
+def _get_gpu_info_rocm_smi(device_index: int = 0) -> Optional[GpuDeviceInfo]:
+    """Query AMD ROCm GPUs via ``rocm-smi`` JSON output."""
+    if not shutil.which("rocm-smi"):
+        return None
+    try:
+        out = subprocess.check_output(
+            ["rocm-smi", "--showmeminfo", "vram", "--showuse", "--showtemp", "--showproductname", "--json"],
+            text=True,
+            stderr=subprocess.STDOUT,
+            timeout=4,
+        )
+    except Exception:
+        return None
+    return _parse_rocm_smi_json(out, device_index=device_index)
+
+
+def _get_rocm_gpu_count() -> int:
+    if not shutil.which("rocm-smi"):
+        return 0
+    try:
+        out = subprocess.check_output(
+            ["rocm-smi", "--showproductname", "--json"],
+            text=True,
+            stderr=subprocess.STDOUT,
+            timeout=4,
+        )
+        data = json.loads(out)
+        if not isinstance(data, dict):
+            return 0
+        cnt = sum(1 for k in data if str(k).lower().startswith("card"))
+        raw_vis = (os.environ.get("HIP_VISIBLE_DEVICES") or os.environ.get("ROCR_VISIBLE_DEVICES") or "").strip()
+        if raw_vis and cnt > 0:
+            parts = [p.strip() for p in raw_vis.split(",") if p.strip()]
+            if parts:
+                return min(cnt, len(parts))
+        return cnt
+    except Exception:
+        return 0
+
+
+def _parse_xpu_smi_json(raw: str, device_index: int = 0) -> Optional[GpuDeviceInfo]:
+    """Parse ``xpu-smi discovery --json`` output for Intel Arc / Data Center GPU Max."""
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return None
+    devs = data.get("device_list") if isinstance(data, dict) else None
+    if not isinstance(devs, list) or not devs:
+        return None
+    target = None
+    for d in devs:
+        if isinstance(d, dict) and d.get("device_id") == device_index:
+            target = d
+            break
+    if target is None and 0 <= device_index < len(devs) and isinstance(devs[device_index], dict):
+        target = devs[device_index]
+    if not isinstance(target, dict):
+        return None
+
+    name = str(target.get("device_name") or f"Intel XPU {device_index}").strip()
+    mem_b = _safe_float(target.get("memory_physical_size_byte") or target.get("memory_physical_size"))
+    if mem_b is None or mem_b <= 0:
+        return None
+    mib = 1024.0 * 1024.0
+    total_mb = round(mem_b / mib, 1)
+    used_b = _safe_float(target.get("memory_used_byte")) or 0.0
+    used_mb = round(min(mem_b, max(0.0, used_b)) / mib, 1)
+    return GpuDeviceInfo(
+        index=device_index,
+        name=name,
+        total_mb=total_mb,
+        used_mb=used_mb,
+        free_mb=round(max(0.0, total_mb - used_mb), 1),
+        driver_model="Intel XPU",
+        driver_version=str(target.get("driver_version") or "Intel XPU").strip(),
+    )
+
+
+def _get_gpu_info_xpu_smi(device_index: int = 0) -> Optional[GpuDeviceInfo]:
+    """Query Intel Arc / Data Center GPU via ``xpu-smi discovery --json``."""
+    if not shutil.which("xpu-smi"):
+        return None
+    try:
+        out = subprocess.check_output(
+            ["xpu-smi", "discovery", "--json"],
+            text=True,
+            stderr=subprocess.STDOUT,
+            timeout=4,
+        )
+    except Exception:
+        return None
+    return _parse_xpu_smi_json(out, device_index=device_index)
+
+
+def _get_xpu_gpu_count() -> int:
+    if not shutil.which("xpu-smi"):
+        return 0
+    try:
+        out = subprocess.check_output(
+            ["xpu-smi", "discovery", "--json"],
+            text=True,
+            stderr=subprocess.STDOUT,
+            timeout=4,
+        )
+        data = json.loads(out)
+        devs = data.get("device_list") if isinstance(data, dict) else None
+        return len(devs) if isinstance(devs, list) else 0
+    except Exception:
+        return 0
+
+
+def _parse_reg_vram_bytes(val: Any) -> int:
+    if isinstance(val, int) and val > 0:
+        return val
+    if isinstance(val, (bytes, bytearray)) and val:
+        return int.from_bytes(val, byteorder="little", signed=False)
+    return 0
+
+
+def _list_windows_wddm_adapters() -> list[dict[str, Any]]:
+    """Enumerate physical Windows display adapters (>=256 MiB VRAM) via Registry."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import winreg
+    except ImportError:
+        return []
+
+    base = r"SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    adapters: list[dict[str, Any]] = []
+    try:
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base)
+    except OSError:
+        return []
+
+    try:
+        idx = 0
+        while True:
+            try:
+                sub = winreg.EnumKey(key, idx)
+                idx += 1
+            except OSError:
+                break
+            if not sub.isdigit():
+                continue
+            try:
+                sk = winreg.OpenKey(key, sub)
+            except OSError:
+                continue
+            try:
+                try:
+                    desc = str(winreg.QueryValueEx(sk, "DriverDesc")[0]).strip()
+                except OSError:
+                    continue
+                low = desc.lower()
+                if any(kw in low for kw in _VIRTUAL_DISPLAY_KEYWORDS):
+                    continue
+                vram_b = 0
+                for val_name in ("HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize"):
+                    try:
+                        vram_b = _parse_reg_vram_bytes(winreg.QueryValueEx(sk, val_name)[0])
+                        if vram_b > 0:
+                            break
+                    except OSError:
+                        continue
+                if vram_b < 256 * 1024 * 1024:
+                    continue
+                drv_ver = "WDDM"
+                try:
+                    drv_ver = str(winreg.QueryValueEx(sk, "DriverVersion")[0]).strip() or "WDDM"
+                except OSError:
+                    pass
+                adapters.append(
+                    {
+                        "name": desc,
+                        "total_mb": round(vram_b / (1024.0 * 1024.0), 1),
+                        "driver_version": drv_ver,
+                    }
+                )
+            finally:
+                winreg.CloseKey(sk)
+    finally:
+        winreg.CloseKey(key)
+    return adapters
+
+
+def _get_gpu_info_windows_wmi(device_index: int = 0) -> Optional[GpuDeviceInfo]:
+    """Query non-NVIDIA Windows WDDM GPUs (AMD Radeon / Intel Arc) using Registry + PDH."""
+    adapters = _list_windows_wddm_adapters()
+    if device_index < 0 or device_index >= len(adapters):
+        return None
+    adapter = adapters[device_index]
+    total_mb = float(adapter["total_mb"])
+    used_mb = 0.0
+    try:
+        proc_map = get_windows_process_vram(phys_index=device_index)
+        used_mb = round(min(total_mb, sum(ded for ded, _ in proc_map.values())), 1)
+    except Exception:
+        used_mb = 0.0
+    free_mb = round(max(0.0, total_mb - used_mb), 1)
+    return GpuDeviceInfo(
+        index=device_index,
+        name=str(adapter["name"]),
+        total_mb=total_mb,
+        used_mb=used_mb,
+        free_mb=free_mb,
+        driver_model="WDDM",
+        driver_version=str(adapter.get("driver_version") or "WDDM"),
+    )
 
 
 def get_apple_silicon_gpu_info() -> Optional[GpuDeviceInfo]:
@@ -318,7 +619,7 @@ def get_apple_silicon_gpu_info() -> Optional[GpuDeviceInfo]:
 def _cpu_only_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
     return GpuDeviceInfo(
         index=device_index,
-        name="No NVIDIA GPU detected (CPU-only)",
+        name="No GPU detected (CPU-only)",
         total_mb=0.0,
         used_mb=0.0,
         free_mb=0.0,
@@ -328,7 +629,7 @@ def _cpu_only_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
 
 
 def get_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
-    """Query GPU memory and health stats via NVML -> nvidia-smi -> Apple Silicon -> CPU fallback."""
+    """Query GPU stats via NVML -> nvidia-smi -> ROCm -> Intel XPU -> Apple Silicon -> Windows WDDM -> CPU."""
     phys_index = resolve_physical_device_index(device_index)
     try:
         import pynvml
@@ -400,9 +701,15 @@ def get_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
         try:
             return _get_gpu_info_nvidia_smi(phys_index)
         except Exception:
-            apple = get_apple_silicon_gpu_info()
-            if apple is not None:
-                return apple
+            for getter in (
+                lambda: _get_gpu_info_rocm_smi(phys_index),
+                lambda: _get_gpu_info_xpu_smi(phys_index),
+                lambda: get_apple_silicon_gpu_info() if device_index == 0 else None,
+                lambda: _get_gpu_info_windows_wmi(device_index),
+            ):
+                res = getter()
+                if res is not None:
+                    return res
             return _cpu_only_gpu_info(device_index)
 
 
@@ -600,8 +907,8 @@ def is_suspected_zombie(
 
 
 def get_gpu_count() -> int:
-    """Return number of visible NVIDIA GPUs via NVML (respecting CUDA_VISIBLE_DEVICES)."""
-    raw_cvd = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+    """Return visible GPU count across NVML, AMD ROCm, Intel XPU, Apple Silicon, or Windows WDDM."""
+    raw_cvd = (os.environ.get("CUDA_VISIBLE_DEVICES") or os.environ.get("HIP_VISIBLE_DEVICES") or "").strip()
     if raw_cvd.lower() in ("none", "-1"):
         return 0
     try:
@@ -621,7 +928,20 @@ def get_gpu_count() -> int:
                 return min(nvml_count, len(parts))
         return nvml_count
     except Exception:
-        return 0
+        pass
+
+    rocm_cnt = _get_rocm_gpu_count()
+    if rocm_cnt > 0:
+        return rocm_cnt
+    xpu_cnt = _get_xpu_gpu_count()
+    if xpu_cnt > 0:
+        return xpu_cnt
+    if get_apple_silicon_gpu_info() is not None:
+        return 1
+    wddm_cnt = len(_list_windows_wddm_adapters())
+    if wddm_cnt > 0:
+        return wddm_cnt
+    return 0
 
 
 def get_throttle_reasons(device_index: int = 0) -> list[str]:
@@ -800,7 +1120,7 @@ def scan_gpu(device_index: int = 0) -> ScanReport:
     if device_index < 0 or (count > 0 and device_index >= count) or (count == 0 and device_index > 0):
         if count > 0:
             raise ValueError(f"GPU {device_index} not found (available indices: 0..{count - 1}).")
-        raise ValueError(f"GPU {device_index} not found (no NVIDIA GPU detected; only device 0 fallback is available).")
+        raise ValueError(f"GPU {device_index} not found (no discrete GPU detected; only device 0 fallback is available).")
     device = get_gpu_info(device_index=device_index)
     processes = get_process_vram(
         device_index=device_index,

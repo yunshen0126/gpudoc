@@ -1,11 +1,11 @@
 """Tests for gpudoc.exporter (dark geek SVG report cards)."""
 
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 
 from gpudoc.benchmark import HardwareBenchmark, PrecisionBench
 from gpudoc.estimator import estimate_can_i_run
 from gpudoc.exporter import export_bench_svg, export_can_i_run_svg, export_fit_svg
-from gpudoc.profiler import DiagnosisReport, LayerHotspot, MemoryAnatomy, RecipeResult
 from gpudoc.scanner import GpuDeviceInfo, ScanReport
 
 
@@ -30,17 +30,48 @@ def test_export_all_svg_cards_valid_xml(tmp_path):
     assert root2.tag.endswith("svg")
 
     dev = GpuDeviceInfo(0, "RTX 3060", 12288, 1000, 11288)
-    diag = DiagnosisReport(
+    diag = SimpleNamespace(
         model_name="GPT-2",
         param_count=124_000_000,
         scan=ScanReport(device=dev),
         budget_mb=10700.0,
         headroom_mb=512.0,
         target_effective_batch=32,
-        anatomy=MemoryAnatomy(11, "fp32", 620, 620, 1240, 7134, 1071, 9616, 10688, hotspots=[LayerHotspot("head", "Linear", "(11,512,50257)", 1079.7)]),
+        anatomy=SimpleNamespace(
+            batch_size=11,
+            recipe="fp32",
+            params_mb=620,
+            gradients_mb=620,
+            optimizer_mb=1240,
+            activations_mb=7134,
+            fragmentation_mb=1071,
+            peak_allocated_mb=9616,
+            peak_reserved_mb=10688,
+            hotspots=[SimpleNamespace(name="head", module_type="Linear", output_shape="(11,512,50257)", activation_mb=1079.7)],
+        ),
         recipes=[
-            RecipeResult("fp32", "FP32", "fp32", False, 11, 9600, 10688, 984.0, 11.2),
-            RecipeResult("amp_bf16", "AMP BF16", "bfloat16", False, 15, 9200, 10284, 538.9, 27.8),
+            SimpleNamespace(
+                recipe="fp32",
+                label="FP32",
+                precision="fp32",
+                grad_checkpointing=False,
+                max_safe_batch=11,
+                peak_allocated_mb=9600,
+                peak_reserved_mb=10688,
+                step_time_ms=984.0,
+                samples_per_sec=11.2,
+            ),
+            SimpleNamespace(
+                recipe="amp_bf16",
+                label="AMP BF16",
+                precision="bfloat16",
+                grad_checkpointing=False,
+                max_safe_batch=15,
+                peak_allocated_mb=9200,
+                peak_reserved_mb=10284,
+                step_time_ms=538.9,
+                samples_per_sec=27.8,
+            ),
         ],
         recommended_recipe="amp_bf16",
     )

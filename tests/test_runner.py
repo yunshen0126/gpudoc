@@ -4,8 +4,9 @@ import sys
 from pathlib import Path
 
 import pytest
-import torch
-from gpudoc.runner import run_monitored
+
+torch = pytest.importorskip("torch")
+from gpudoc.runner import run_monitored  # noqa: E402
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
