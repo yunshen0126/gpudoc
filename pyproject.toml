@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vramdoc"
+version = "0.1.0"
+description = "VRAM Doctor for 8GB-16GB PyTorch users: real per-process VRAM radar, hardware Roofline benchmark, OOM anatomy & safe batch-size auto-tuner."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = [
+    "click>=8.0",
+    "rich>=13.0",
+    "psutil>=5.9",
+    "nvidia-ml-py>=12.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+vramdoc = "vramdoc.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

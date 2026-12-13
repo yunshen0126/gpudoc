@@ -1,0 +1,53 @@
+"""CLI smoke tests for vramdoc."""
+
+import json
+
+from click.testing import CliRunner
+
+from vramdoc.cli import main
+
+
+def test_cli_help_and_version():
+    runner = CliRunner()
+    res = runner.invoke(main, ["--help"])
+    assert res.exit_code == 0
+    assert "scan" in res.output
+    assert "watch" in res.output
+    assert "bench" in res.output
+    assert "fit" in res.output
+
+    ver = runner.invoke(main, ["version"])
+    assert ver.exit_code == 0
+    assert "0.1.0" in ver.output
+
+
+def test_cli_scan_and_watch_json():
+    runner = CliRunner()
+    s_res = runner.invoke(main, ["scan", "--json"])
+    assert s_res.exit_code == 0
+    s_data = json.loads(s_res.output)
+    assert "device" in s_data and "processes" in s_data
+
+    all_res = runner.invoke(main, ["scan", "--all", "--json"])
+    assert all_res.exit_code == 0
+    all_data = json.loads(all_res.output)
+    assert isinstance(all_data, list) and len(all_data) >= 1
+
+    w_res = runner.invoke(main, ["watch", "--duration", "0.8", "--interval", "0.3", "--json"])
+    assert w_res.exit_code == 0
+    w_data = json.loads(w_res.output)
+    assert "findings" in w_data and w_data["sample_count"] >= 2
+
+
+def test_cli_bench_and_fit_json():
+    runner = CliRunner()
+    b_res = runner.invoke(main, ["bench", "--quick", "--no-cache", "--json"])
+    assert b_res.exit_code == 0
+    b_data = json.loads(b_res.output)
+    assert b_data["vram_bw_gbs"] > 0
+
+    f_res = runner.invoke(main, ["fit", "--preset", "mlp_heavy", "--max-batch", "16", "--json"])
+    assert f_res.exit_code == 0
+    f_data = json.loads(f_res.output)
+    assert f_data["anatomy"] is not None
+    assert len(f_data["recipes"]) >= 2
