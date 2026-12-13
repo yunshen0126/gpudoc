@@ -1,4 +1,4 @@
-"""gpudoc — VRAM Doctor for 8GB-16GB PyTorch users, shared GPU servers, and AI Agents."""
+"""gpudoc — VRAM Doctor for consumer GPUs to multi-GPU servers and AI Agents."""
 
 from __future__ import annotations
 

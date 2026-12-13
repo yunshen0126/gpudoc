@@ -1,6 +1,6 @@
 # gpudoc
 
-VRAM diagnostics, OOM line-number tracing, and batch/LLM sizing for 8GB–16GB GPUs and shared Linux boxes.
+VRAM diagnostics, PyTorch OOM line-number tracing, AST auto-fixing, and LLM/batch sizing for local GPUs (4GB–32GB) and multi-GPU servers (48GB–192GB+).
 
 [![CI](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml/badge.svg)](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml)
 [![Python 3.10-3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](https://www.python.org/downloads/)

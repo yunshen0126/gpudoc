@@ -1,6 +1,6 @@
 # gpudoc
 
-面向 8GB–16GB 显存和共享 GPU 服务器的显存体检、OOM 源码行定位与模型启动参数工具。
+面向个人显卡（4GB–32GB）到多卡服务器（A100/H100/MI300X 等）的显存体检、PyTorch OOM 源码行定位、自动修复与模型启动参数工具。
 
 [![CI](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml/badge.svg)](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml)
 [![Python 3.10-3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](https://www.python.org/downloads/)

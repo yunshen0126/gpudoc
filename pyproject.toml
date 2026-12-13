@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gpudoc"
 version = "2.3.0"
-description = "All-in-one GPU & VRAM Doctor for 8GB-16GB PyTorch users, local LLM builders, shared GPU servers, and AI Coding Agents."
+description = "GPU & VRAM doctor for consumer GPUs to multi-GPU servers: Windows/Linux per-process VRAM, PyTorch OOM line coroner, AST fixer, LLM sizing, and MCP server."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
