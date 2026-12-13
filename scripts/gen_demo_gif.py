@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 try:
     from gpudoc import __version__ as _GPUDOC_VERSION
 except Exception:
-    _GPUDOC_VERSION = "2.3.0"
+    _GPUDOC_VERSION = "1.0.0"
 
 W, H = 960, 560
 BG = (13, 17, 23)
