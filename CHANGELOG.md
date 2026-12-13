@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.2.0 — 2026-12-13
+- **Precision OLED Web Cockpit & Microscope Overhaul**:
+  - Redesigned `gpudoc serve` with a Precision OLED Hardware Telemetry UI (`tabular-nums`, Retina `<canvas>` oscilloscope, live process search filter, destructive-action confirmation, full `中文 / EN` toggle, and built-in **Model Fit & Launch Calculator** powered by new `GET /api/can`).
+  - Redesigned `gpudoc trace` offline HTML microscope with high-DPI `<canvas>`, keyboard-accessible hotspots, and one-click `Copy Auto-Fix Command` CTA inside OOM alerts.
+- **Project-Wide Auto-Fix (`gpudoc fix <dir>`)**:
+  - `gpudoc fix` now accepts either a single `.py` file or an entire project directory (`.`), recursively auditing all Python files and skipping syntax-error files safely.
+- **Zero-Traceback CLI Hardening & Lazy Startup**:
+  - Fixed `watch --duration -1` infinite loop, `scan --device 99` PDH fallback leak, and raw Python tracebacks on invalid models/files/ports.
+  - Lazy-loaded heavy modules in `cli.py` for noticeably snappier command startup.
+- **Full Natural-Language Shell Coverage & Permanent Red-Team Suite**:
+  - Fixed Chinese/English intent routing in `gpudoc` interactive shell for `fix`, `trace`, `shield`, `launch`, `serve`, `can`, and `run`.
+  - Added permanent `tests/test_redteam.py` locking in all bad-input, directory-fix, and NLP regression cases.
+
 ## v2.1.0 — 2026-12-13
 - **CLI Elegance & Composable `run`**:
   - Grouped `gpudoc --help` into 4 tidy categories (`Monitor & Inspect`, `Run, Debug & Auto-Fix`, `Models & Tuning`, `AI Agents`), added `--version`/`-V`, and hid legacy aliases (`can-i-run`, `boost`, `shell`, `version`).

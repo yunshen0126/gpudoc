@@ -497,7 +497,7 @@ def _aggregate_pdh_samples(
         if parsed and val > 0:
             parsed_shr.append((parsed[0], parsed[1], val))
 
-    has_target_phys = any(phys == phys_index for _, phys, _ in parsed_ded + parsed_shr)
+    has_target_phys = phys_index > 0 or any(phys == phys_index for _, phys, _ in parsed_ded + parsed_shr)
 
     totals: dict[int, list[int]] = {}
     for pid, phys, val in parsed_ded:
@@ -796,6 +796,11 @@ def build_scan_tips(device: GpuDeviceInfo, processes: list[ProcessVramInfo]) -> 
 
 def scan_gpu(device_index: int = 0) -> ScanReport:
     """Run full GPU health & per-process VRAM attribution scan."""
+    count = get_gpu_count()
+    if device_index < 0 or (count > 0 and device_index >= count) or (count == 0 and device_index > 0):
+        if count > 0:
+            raise ValueError(f"GPU {device_index} not found (available indices: 0..{count - 1}).")
+        raise ValueError(f"GPU {device_index} not found (no NVIDIA GPU detected; only device 0 fallback is available).")
     device = get_gpu_info(device_index=device_index)
     processes = get_process_vram(
         device_index=device_index,

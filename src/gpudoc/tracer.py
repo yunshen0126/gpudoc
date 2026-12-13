@@ -65,7 +65,7 @@ class TraceReport:
 
 
 def render_trace_html(report: TraceReport, lang: str = "en") -> str:
-    """Render a self-contained, zero-CDN interactive dark HTML microscope page."""
+    """Render a self-contained, zero-CDN OLED Hardware Microscope HTML page."""
     is_zh = lang == "zh"
     labels = {
         "title": "gpudoc trace — 显存时间线显微镜" if is_zh else "gpudoc trace — VRAM Timeline Microscope",
@@ -75,11 +75,13 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
         "peak": "峰值显存" if is_zh else "Peak VRAM",
         "spill": "WDDM 共享溢出" if is_zh else "Shared Spill",
         "util": "平均 GPU 利用率" if is_zh else "Avg GPU Util",
-        "chart_hdr": "显存占用与 GPU 利用率时间线（悬停查看逐点数据）" if is_zh else "VRAM & GPU Utilization Timeline (Hover for Telemetry)",
-        "hotspots_hdr": "Top-15 显存分配源码热点（点击行展开上下文）" if is_zh else "Top-15 Source Allocation Hotspots (Click Row for Context)",
+        "chart_hdr": "显存占用与 GPU 利用率时间线（悬停示波查看逐点数据）" if is_zh else "VRAM & Compute Oscilloscope (Hover for Telemetry)",
+        "hotspots_hdr": "Top-15 显存分配源码热点（点击或按回车展开上下文）" if is_zh else "Top-15 Source Allocation Hotspots (Click or Press Enter for Context)",
         "no_hotspots": "本次运行未捕获到 CUDA 张量分配快照（可能未使用 CUDA 或以纯 CPU 运行）。" if is_zh else "No CUDA allocation snapshot captured (non-CUDA or CPU-only run).",
         "export_btn": "导出 JSON 数据" if is_zh else "Export JSON",
         "oom_banner": "检测到 OOM 崩溃" if is_zh else "OOM Crash Detected",
+        "fix_copy": "复制一键自动修复命令" if is_zh else "Copy Auto-Fix Command",
+        "fix_copied": "已复制修复命令！" if is_zh else "Copied Fix Command!",
         "col_file": "文件与行号" if is_zh else "Source Location",
         "col_func": "函数" if is_zh else "Function",
         "col_mb": "活跃显存" if is_zh else "Active VRAM",
@@ -101,9 +103,12 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
         or (report.snapshot_summary and report.snapshot_summary.get("oom_detected"))
     )
     oom_msg = ""
+    culprit_py = ""
     if oom_detected:
         src = report.oom_report or report.snapshot_summary or {}
         oom_msg = f"{src.get('root_cause', 'OOM')}: {src.get('exception', '')}"
+        if hotspots and str(hotspots[0].get("filename", "")).lower().endswith(".py"):
+            culprit_py = str(hotspots[0]["filename"])
 
     hotspot_rows_html: list[str] = []
     for idx, c in enumerate(hotspots):
@@ -120,8 +125,9 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
         if not ctx_html_parts:
             ctx_html_parts.append(f'<div class="ctx-line"><code>{html.escape(full_loc)}</code></div>')
         hotspot_rows_html.append(
-            f'<tr class="hotspot-row" onclick="toggleCtx({idx})">'
-            f'<td title="{html.escape(full_loc)}">#{idx + 1} {html.escape(loc)}</td>'
+            f'<tr class="hotspot-row" tabindex="0" role="button" aria-expanded="false" '
+            f'onclick="toggleCtx({idx}, this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){{event.preventDefault();toggleCtx({idx}, this)}}">'
+            f'<td title="{html.escape(full_loc)}"><strong>#{idx + 1}</strong> {html.escape(loc)}</td>'
             f'<td><code>{html.escape(str(c.get("function", "")))}()</code></td>'
             f'<td class="num">{float(c.get("total_mb", 0.0)):.2f} MiB</td>'
             f'<td class="num">{int(c.get("block_count", 0))}</td>'
@@ -133,18 +139,25 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
         )
 
     hotspots_section = (
-        f'<table><thead><tr><th>{html.escape(labels["col_file"])}</th>'
+        f'<div class="tbl-wrap"><table><thead><tr><th>{html.escape(labels["col_file"])}</th>'
         f'<th>{html.escape(labels["col_func"])}</th>'
-        f'<th>{html.escape(labels["col_mb"])}</th>'
-        f'<th>{html.escape(labels["col_blocks"])}</th>'
+        f'<th style="text-align:right">{html.escape(labels["col_mb"])}</th>'
+        f'<th style="text-align:right">{html.escape(labels["col_blocks"])}</th>'
         f'<th>{html.escape(labels["col_code"])}</th></tr></thead>'
-        f'<tbody>{"".join(hotspot_rows_html)}</tbody></table>'
+        f'<tbody>{"".join(hotspot_rows_html)}</tbody></table></div>'
         if hotspot_rows_html
         else f'<p class="muted">{html.escape(labels["no_hotspots"])}</p>'
     )
 
+    fix_cmd = f"gpudoc fix {culprit_py} --verify" if culprit_py else ""
+    fix_btn_html = (
+        f'<div class="fix-cta"><code>{html.escape(fix_cmd)}</code>'
+        f'<button class="btn" onclick="copyFix(this)" data-cmd="{html.escape(fix_cmd)}">{html.escape(labels["fix_copy"])}</button></div>'
+        if fix_cmd
+        else ""
+    )
     oom_banner_html = (
-        f'<div class="alert-oom"><strong>{html.escape(labels["oom_banner"])}:</strong> {html.escape(oom_msg)}</div>'
+        f'<div class="alert-oom" role="alert"><div><strong>{html.escape(labels["oom_banner"])}:</strong> {html.escape(oom_msg)}</div>{fix_btn_html}</div>'
         if oom_detected
         else ""
     )
@@ -160,39 +173,46 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
 <title>{html.escape(labels["title"])}</title>
 <style>
   :root {{
-    --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3;
-    --muted: #8b949e; --blue: #58a6ff; --green: #3fb950; --red: #f85149; --amber: #d29922;
+    color-scheme: dark;
+    --bg: #080C14; --card: #0F172A; --elev: #172033; --border: #263349; --text: #F8FAFC;
+    --muted: #94A3B8; --sky: #38BDF8; --green: #22C55E; --red: #EF4444; --amber: #F59E0B;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
   }}
   * {{ box-sizing: border-box; }}
-  body {{ margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; }}
+  body {{ margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: var(--sans); overflow-x: hidden; }}
+  :focus-visible {{ outline: 2px solid var(--sky); outline-offset: 2px; }}
+  @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ transition: none !important; }} }}
   .wrap {{ max-width: 1200px; margin: 0 auto; }}
-  .header {{ display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }}
-  h1 {{ margin: 0; font-size: 22px; color: var(--blue); }}
-  .btn {{ background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 13px; }}
-  .btn:hover {{ border-color: var(--blue); color: var(--blue); }}
-  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }}
+  .header {{ display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }}
+  h1 {{ margin: 0; font-size: 20px; font-weight: 600; color: var(--sky); }}
+  .btn {{ background: var(--elev); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 13px; font-weight: 500; }}
+  .btn:hover {{ border-color: var(--sky); color: var(--sky); }}
+  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }}
   .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }}
-  .kpi {{ background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }}
+  .kpi {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }}
   .kpi .lbl {{ font-size: 12px; color: var(--muted); }}
-  .kpi .val {{ font-size: 20px; font-weight: 700; margin-top: 4px; }}
+  .kpi .val {{ font-size: 20px; font-weight: 700; margin-top: 4px; font-family: var(--mono); font-variant-numeric: tabular-nums; }}
   .ok {{ color: var(--green); }} .err {{ color: var(--red); }} .warn {{ color: var(--amber); }}
-  .alert-oom {{ background: rgba(248,81,73,0.14); border: 1px solid var(--red); color: #ffdcd7; padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; }}
-  .cmd-line {{ font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 4px; }}
-  canvas {{ width: 100%; height: 320px; display: block; border-radius: 6px; background: #0b0f14; }}
-  .tooltip {{ margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; font-family: ui-monospace, Consolas, monospace; }}
+  .alert-oom {{ background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.5); color: #FEE2E2; padding: 14px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; display: grid; gap: 10px; }}
+  .fix-cta {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: #070A11; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; color: var(--sky); }}
+  .cmd-line {{ font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 4px; }}
+  canvas {{ width: 100%; height: 320px; display: block; border-radius: 8px; background: #070A11; border: 1px solid #1B2538; }}
+  .tooltip {{ margin-top: 10px; font-size: 12px; color: var(--muted); min-height: 20px; font-family: var(--mono); font-variant-numeric: tabular-nums; }}
+  .tbl-wrap {{ overflow-x: auto; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
-  th, td {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }}
-  th {{ color: var(--muted); font-weight: 600; }}
-  td.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+  th, td {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid #1B2538; }}
+  th {{ color: var(--muted); font-weight: 500; font-size: 12px; }}
+  td.num {{ text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }}
   tr.hotspot-row {{ cursor: pointer; }}
-  tr.hotspot-row:hover {{ background: rgba(88,166,255,0.08); }}
-  .ctx-box {{ background: #0b0f14; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }}
+  tr.hotspot-row:hover, tr.hotspot-row:focus-visible {{ background: rgba(56,189,248,0.09); }}
+  .ctx-box {{ background: #070A11; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: var(--mono); font-size: 12px; }}
   .ctx-path {{ color: var(--muted); margin-bottom: 6px; font-size: 11px; }}
   .ctx-line {{ padding: 2px 6px; white-space: pre-wrap; }}
-  .ctx-line.target {{ background: rgba(248,81,73,0.18); border-left: 3px solid var(--red); }}
+  .ctx-line.target {{ background: rgba(239,68,68,0.18); border-left: 3px solid var(--red); }}
   .ln {{ color: var(--muted); margin-right: 8px; user-select: none; }}
   .muted {{ color: var(--muted); }}
-  code {{ font-family: ui-monospace, Consolas, monospace; }}
+  code {{ font-family: var(--mono); }}
 </style>
 </head>
 <body>
@@ -217,7 +237,7 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
 
   <div class="card">
     <div style="font-weight:600; margin-bottom:10px;">{html.escape(labels["chart_hdr"])} — {html.escape(report.gpu_name)}</div>
-    <canvas id="timeline" width="1140" height="320"></canvas>
+    <canvas id="timeline"></canvas>
     <div id="hover-info" class="tooltip">Points: {len(report.points)}</div>
   </div>
 
@@ -230,9 +250,18 @@ def render_trace_html(report: TraceReport, lang: str = "en") -> str:
 <script id="gpudoc-trace-data" type="application/json">{safe_json}</script>
 <script>
 const TRACE_DATA = JSON.parse(document.getElementById("gpudoc-trace-data").textContent);
-function toggleCtx(idx) {{
+function toggleCtx(idx, trEl) {{
   const row = document.getElementById("ctx-" + idx);
-  if (row) row.style.display = row.style.display === "none" ? "table-row" : "none";
+  if (!row) return;
+  const open = row.style.display === "none";
+  row.style.display = open ? "table-row" : "none";
+  if (trEl) trEl.setAttribute("aria-expanded", String(open));
+}}
+function copyFix(btn) {{
+  const cmd = btn.getAttribute("data-cmd") || "";
+  if (navigator.clipboard) navigator.clipboard.writeText(cmd);
+  btn.textContent = {json.dumps(labels["fix_copied"], ensure_ascii=False)};
+  setTimeout(() => {{ btn.textContent = {json.dumps(labels["fix_copy"], ensure_ascii=False)}; }}, 1500);
 }}
 function exportJson() {{
   const blob = new Blob([JSON.stringify(TRACE_DATA, null, 2)], {{type: "application/json"}});
@@ -247,20 +276,23 @@ function exportJson() {{
   if (!canvas || !canvas.getContext) return;
   const ctx = canvas.getContext("2d");
   const pts = TRACE_DATA.points || [];
-  const W = canvas.width, H = canvas.height;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = canvas.clientWidth || 1140, H = 320;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.scale(dpr, dpr);
   const pad = {{l: 64, r: 54, t: 24, b: 32}};
   const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
 
   function render(hoverIdx) {{
     ctx.clearRect(0, 0, W, H);
-    ctx.strokeStyle = "#21262d";
+    ctx.strokeStyle = "#1B2538";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {{
       const y = pad.t + (ph * i) / 4;
       ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
     }}
     if (pts.length === 0) {{
-      ctx.fillStyle = "#8b949e"; ctx.font = "14px sans-serif";
+      ctx.fillStyle = "#94A3B8"; ctx.font = "14px sans-serif";
       ctx.fillText("No telemetry points recorded", pad.l + 20, pad.t + ph / 2);
       return;
     }}
@@ -270,47 +302,48 @@ function exportJson() {{
     const yVram = (v) => pad.t + ph - Math.min(1, Math.max(0, v / maxVram)) * ph;
     const yUtil = (u) => pad.t + ph - Math.min(1, Math.max(0, u / 100)) * ph;
 
-    // Axis labels
-    ctx.fillStyle = "#8b949e"; ctx.font = "11px monospace";
+    ctx.fillStyle = "#94A3B8"; ctx.font = "11px monospace";
     ctx.fillText(Math.round(maxVram) + " MiB", 6, pad.t + 10);
     ctx.fillText("0 MiB", 6, pad.t + ph);
     ctx.fillText("100%", W - pad.r + 8, pad.t + 10);
     ctx.fillText("0%", W - pad.r + 8, pad.t + ph);
 
-    // VRAM area & line
+    const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+    grad.addColorStop(0, "rgba(56,189,248,0.28)");
+    grad.addColorStop(1, "rgba(56,189,248,0.01)");
     ctx.beginPath();
     pts.forEach((p, i) => {{
       const x = xOf(p.t_s), y = yVram(p.vram_mb);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }});
-    ctx.strokeStyle = "#58a6ff"; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = "#38BDF8"; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.lineTo(xOf(pts[pts.length - 1].t_s), pad.t + ph);
+    ctx.lineTo(xOf(pts[0].t_s), pad.t + ph);
+    ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
 
-    // Shared spill line
     ctx.beginPath();
     pts.forEach((p, i) => {{
       const x = xOf(p.t_s), y = yVram(p.shared_spill_mb);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }});
-    ctx.strokeStyle = "#d29922"; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.strokeStyle = "#F59E0B"; ctx.lineWidth = 1.6; ctx.stroke();
 
-    // GPU Util line
     ctx.beginPath();
     pts.forEach((p, i) => {{
       const x = xOf(p.t_s), y = yUtil(p.gpu_util);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }});
-    ctx.strokeStyle = "#3fb950"; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.strokeStyle = "#22C55E"; ctx.lineWidth = 1.6; ctx.stroke();
 
-    // OOM marker
     const oom = (TRACE_DATA.oom_report && TRACE_DATA.oom_report.oom_detected) || (TRACE_DATA.snapshot_summary && TRACE_DATA.snapshot_summary.oom_detected);
     if (oom && pts.length > 0) {{
       const mx = xOf(pts[pts.length - 1].t_s);
       ctx.save();
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = "#f85149"; ctx.lineWidth = 2;
+      ctx.strokeStyle = "#EF4444"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(mx, pad.t); ctx.lineTo(mx, pad.t + ph); ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = "#f85149"; ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = "#EF4444"; ctx.font = "bold 11px sans-serif";
       ctx.fillText("OOM", Math.max(pad.l, mx - 28), pad.t + 14);
     }}
 

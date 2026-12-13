@@ -46,7 +46,7 @@ def _draw_window(step_label: str, cmd_text: str, lines: list[tuple[tuple[int, in
         cx = 34 + idx * 20
         draw.ellipse([(cx - 6, 25), (cx + 6, 37)], fill=col)
 
-    draw.text((112, 22), f"gpudoc v2.1.0  —  {step_label}", font=FONT_SMALL, fill=MUTED)
+    draw.text((112, 22), f"gpudoc v2.2.0  —  {step_label}", font=FONT_SMALL, fill=MUTED)
 
     # Prompt line
     y = 70

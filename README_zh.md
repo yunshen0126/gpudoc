@@ -19,20 +19,20 @@
 
 ---
 
-别再凭感觉猜 `batch_size`、盯着 Windows `nvidia-smi` 里满屏的 `N/A` 发呆，也别再被一句冰冷的 `CUDA out of memory` 折磨了。
+不用凭感觉猜 `batch_size`，也不用对着 Windows `nvidia-smi` 里满屏的 `N/A` 和一句 `CUDA out of memory` 发愁。
 
-`gpudoc` 是一个轻量、零臃肿的 CLI + Agent 式交互终端 + 原生 MCP Server，专为 **8GB–16GB 小显存炼丹党、本地大模型玩家、Mac Apple Silicon 用户和多人共享 Linux GPU 服务器** 打造。
+`gpudoc` 把 CLI、自然语言交互终端、Web 仪表盘和 MCP 服务合成一个轻工具，适合 **8GB–16GB 本地显卡训练/微调、本地大模型推理、Apple Silicon Mac 以及多人共享的 Linux GPU 服务器**。
 
-## 为什么选择 `gpudoc`？
+## 核心能力
 
-* **破解 Windows `nvidia-smi` 全是 `N/A`**：毫秒级读取 Windows 原生 PDH 计数器，曝光每个软件的独占显存与共享溢出，自动合并重复网页进程。
-* **OOM 验尸官 + 自动外科手术 (`gpudoc run` / `gpudoc fix`)**：崩溃瞬间精准定位 `file.py:line`，`gpudoc fix --verify` 还能通过 AST 自动打补丁并在真机跑通“修复前 OOM vs 修复后稳跑”对比验证。
-* **单文件显存时间线显微镜 (`gpudoc trace`)**：零外链生成暗黑交互式 HTML（见 [`assets/trace_demo.html`](assets/trace_demo.html)），含双轴显存/利用率曲线、OOM 红线标记及可点击展开的 Top-15 分配源码热点。
-* **通宵训练防爆气囊 (`gpudoc shield`)**：自动注入 `expandable_segments:True`，显存告急或 WDDM 溢出时盘中紧急清场、温控预警、保留崩溃现场 JSON，并支持飞书 / 钉钉 / 企业微信 / Discord / Slack 推送。
-* **0 下载显存算命 + 一键最优启动 (`gpudoc can` / `gpudoc launch`)**：1 秒算清全参/LoRA/QLoRA/推理显存与最大安全上下文，自动生成 `ollama` / `llama-server`（含精确 `-ngl` 分层卸载）/ `vllm` 最优启动参数。
-* **零依赖多卡 Web 实时指挥舱 (`gpudoc serve`)**：浏览器打开即用的实时多卡看板与 REST API（支持 `--token` 鉴权与网页端一键清场）。
-* **一键优雅清场 + 训完自动恢复 (`gpudoc boost`)**：训前卸载空闲 Ollama 模型、暂停动态壁纸，任务结束或 `Ctrl+C` 后自动恢复壁纸播放。
-* **原生零依赖 MCP Server (`gpudoc mcp`)**：一行接入 Cursor / Claude Code / Antigravity，提供 7 个真机诊断与代码修复规划工具。
+* **读出 Windows 隐藏的显存占用**：直接读取 Windows PDH 性能计数器，按软件合并每个进程的独占显存与共享内存溢出，识别动态壁纸、浏览器和远控推流软件（如 UU 远程、ToDesk、向日葵）占用的显存。
+* **OOM 定位与 AST 自动修复 (`gpudoc run` / `gpudoc fix`)**：不改业务代码即可在显存溢出瞬间定位具体的 `file.py:line`；`gpudoc fix src/` 支持扫描整个项目目录，`gpudoc fix train.py --verify` 能在补丁后实机对比“修复前 OOM vs 修复后跑通”。
+* **离线显存时间线显微镜 (`gpudoc run --trace`)**：生成零外链单文件 HTML（示例见 [`assets/trace_demo.html`](assets/trace_demo.html)），展示高分屏双轴曲线、OOM 位置标记与 Top-15 分配热点源码，并附带一键复制修复命令。
+* **训练防爆护航 (`gpudoc run --shield`)**：自动配置 `expandable_segments:True`，空闲显存跌破阈值或出现 WDDM 共享溢出时盘中清场，保留崩溃现场 JSON，并支持飞书、钉钉、企业微信、Discord、Slack 推送通知。
+* **模型显存估算与启动参数 (`gpudoc can` / `gpudoc launch`)**：只拉 ~2 KB `config.json` 或内置架构表即可算出 FP16 / INT8 / Q4 / LoRA / QLoRA 显存预算，自动给出 Ollama、`llama-server`（含分层卸载 `-ngl`）与 vLLM 的可复制命令。
+* **多卡 Web 实时仪表盘 (`gpudoc serve`)**：浏览器打开即可看多卡历史曲线、搜索过滤进程、安全清场，还内置交互式大模型显存估算与启动命令生成器（支持 `--token` 鉴权与中英切换）。
+* **训前清场与训后恢复 (`gpudoc run --boost`)**：运行前卸载空闲 Ollama 模型、暂停动态壁纸，任务结束或 `Ctrl+C` 退出后自动恢复壁纸。
+* **原生 MCP Server (`gpudoc mcp`)**：一行配置接入 Cursor、Claude Code 或 Antigravity，让编码助手直接读取真机显存、诊断瓶颈与预览修复方案。
 
 ---
 
@@ -47,21 +47,20 @@ pip install -e ".[dev]" --no-build-isolation
 在终端直接输入 `gpudoc` 即可进入 **Agent 风格交互式控制台（`gpudoc › `）**，支持 `/scan`、`/ui`、`/can qwen2.5-7b`、`谁占了显存`、`能跑 deepseek-r1-14b 吗` 等大白话交互；也可以直接跑子命令：
 
 ```bash
-gpudoc --oneshot               # 瞬间显存体检（无需 torch，<0.8秒）
-gpudoc scan --all --cmd        # 多卡服务器扫描 + 僵尸识别 + 最干净显卡推荐
-gpudoc ui                      # 全屏交互式监控指挥舱（方向键+快捷键操作）
-gpudoc serve --port 8765       # 零依赖多卡 Web 实时指挥舱与 REST API
+gpudoc --oneshot               # 快速显存体检（无需 torch）
+gpudoc scan --all --cmd        # 多卡服务器扫描 + 僵尸进程排查 + 推荐空闲卡
+gpudoc ui                      # 终端全屏交互式监控面板
+gpudoc serve --port 8765       # 多卡 Web 实时仪表盘 + 模型计算器 + REST API
 gpudoc watch --duration 0      # 实时波形监测（0=持续直到 Ctrl+C）
-gpudoc doctor                  # 扫描 + 3 秒实时综合体检
-gpudoc clean --dry-run         # 预演优雅清理（Ollama + 动态壁纸）
-gpudoc boost train.py          # 自动清场 + 挂载验尸官 + 训完自动恢复壁纸
-gpudoc run train.py            # 零侵入运行并挂载 OOM 验尸官
-gpudoc fix train.py --verify   # AST 自动诊断修复 + 前后真机对比验证
-gpudoc trace train.py          # 生成离线交互式显存时间线与源码热点显微镜 HTML
-gpudoc shield train.py         # 通宵防爆气囊（盘中清场、温控、崩溃现场与 Webhook 告警）
-gpudoc can qwen2.5-7b          # 0 下载显存与最大上下文算命
-gpudoc launch qwen2.5-7b       # 一键算出 Ollama / llama-server / vLLM 最优参数（可 --exec）
-gpudoc bench --quick           # 实测 GEMM 算力、显存带宽、PCIe 锁页提速与拐点
+gpudoc doctor                  # 显存扫描 + 3 秒实时综合检查
+gpudoc clean --dry-run         # 预演后台清理（Ollama + 动态壁纸）
+gpudoc run --boost train.py    # 训前清场 + OOM 定位 + 训后自动恢复壁纸
+gpudoc run --trace train.py    # 运行并生成离线交互式显存显微镜 HTML
+gpudoc run --shield train.py   # 盘中低显存救援、温控与 Webhook 告警
+gpudoc fix train.py --verify   # 单文件 AST 自动修复并实机验证（也支持 `gpudoc fix src/` 扫全项目）
+gpudoc can qwen2.5-7b          # 0 下载估算各精度显存与安全上下文
+gpudoc launch qwen2.5-7b       # 生成 Ollama / llama-server / vLLM 启动命令（加 --exec 直接启动）
+gpudoc bench --quick           # 实测 GEMM 算力、显存带宽、PCIe 速率与 Roofline 拐点
 gpudoc fit --preset resnet50   # PyTorch 显存解剖与安全 Batch 自动寻优
 gpudoc mcp --print-config      # 输出 Cursor / Claude Code / Antigravity MCP 配置
 ```

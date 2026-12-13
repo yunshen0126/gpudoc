@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from gpudoc.benchmark import HardwareBenchmark
     from gpudoc.booster import CleanReport
     from gpudoc.estimator import CanIRunReport
-    from gpudoc.fixer import FixReport
+    from gpudoc.fixer import DirFixReport, FixReport
     from gpudoc.launcher import LaunchPlanReport
     from gpudoc.profiler import DiagnosisReport, Prescription
     from gpudoc.runner import RunReport
@@ -903,3 +903,41 @@ def render_launch_plan(report: "LaunchPlanReport", console: Console, lang: str =
         else:
             console.print(f"[dim]  {eng}:[/]")
             console.print(full_cmd, style="dim", markup=False, soft_wrap=True)
+
+
+def render_fix_directory_report(report: "DirFixReport", console: Console, lang: str = "zh") -> None:
+    """Render recursive directory-wide `gpudoc fix <dir>` scan/patch summary."""
+    mode = (
+        t("fix_mode_applied", lang, backup="*.bak")
+        if report.applied
+        else t("fix_mode_dry", lang)
+    )
+    summary = t(
+        "fix_dir_summary",
+        lang,
+        root=report.root_path,
+        files=report.scanned_files,
+        affected=report.files_with_issues,
+        fixes=report.total_fixes,
+        mode=mode,
+    )
+    border = "green" if (report.applied or report.total_fixes == 0) else "yellow"
+    console.print(Panel(summary, title=t("fix_dir_title", lang), border_style=border))
+
+    if report.reports:
+        table = Table(show_header=True, header_style="bold cyan", expand=True)
+        table.add_column(t("fix_dir_col_file", lang), ratio=3, overflow="fold")
+        table.add_column(t("fix_dir_col_count", lang), justify="right", no_wrap=True)
+        table.add_column(t("fix_dir_col_rules", lang), ratio=3, overflow="fold")
+        for rep in report.reports:
+            rules = ", ".join(sorted({f.rule_id for f in rep.fixes}))
+            table.add_row(rep.target_path, str(len(rep.fixes)), f"[yellow]{rules}[/]")
+        console.print(table)
+    else:
+        console.print(f"[green]{t('fix_dir_clean', lang, files=report.scanned_files)}[/]")
+
+    if report.skipped_syntax_errors:
+        lines = [f"[bold yellow]{t('fix_dir_syntax_skip', lang, count=len(report.skipped_syntax_errors))}[/]"]
+        for rel, msg in report.skipped_syntax_errors[:10]:
+            lines.append(f"  [dim]{rel}: {msg}[/]")
+        console.print(Panel("\n".join(lines), border_style="yellow"))

@@ -35,7 +35,7 @@ def test_server_endpoints_and_token_auth():
             assert resp.status == 200
             health = json.loads(resp.read().decode("utf-8"))
             assert health["status"] == "ok"
-            assert health["version"] == "2.1.0"
+            assert health["version"] == "2.2.0"
 
         with urllib.request.urlopen(f"{base}/api/status?token=secret123") as resp:
             assert resp.status == 200

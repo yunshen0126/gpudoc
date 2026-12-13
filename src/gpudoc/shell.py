@@ -34,6 +34,7 @@ _MODEL_TOKEN_RE = re.compile(
     r"[-:a-zA-Z0-9_.]*)",
     re.IGNORECASE,
 )
+_PY_PATH_RE = re.compile(r"([a-zA-Z0-9_./\\:-]+\.py)\b", re.IGNORECASE)
 
 
 def parse_shell_input(raw: str) -> tuple[str, list[str]]:
@@ -88,6 +89,18 @@ def parse_shell_input(raw: str) -> tuple[str, list[str]]:
         return (alias_map.get(cmd, "unknown"), rest if cmd in alias_map else [text])
 
     # Natural-language Chinese / English shortcuts (zero-latency local matching)
+    if any(k in low for k in ("网页", "web", "浏览器", "serve")):
+        return ("serve", [])
+    py_match = _PY_PATH_RE.search(text)
+    if py_match:
+        py_path = py_match.group(1)
+        if any(k in low for k in ("修一下", "修复", "自动修", "修bug", "修oom", "fix")):
+            return ("fix", [py_path])
+        if any(k in low for k in ("追踪", "时间线", "显微镜", "trace")):
+            return ("trace", [py_path])
+        if any(k in low for k in ("护航", "防爆", "通宵", "shield")):
+            return ("shield", [py_path])
+
     if any(k in low for k in ("谁占", "显存占用", "看看显存", "查显存", "scan")):
         return ("scan", ["--all"] if ("多卡" in low or "all" in low) else [])
     if any(k in low for k in ("指挥舱", "面板", "tui", "仪表盘")):
@@ -103,19 +116,27 @@ def parse_shell_input(raw: str) -> tuple[str, list[str]]:
     if "mcp" in low:
         return ("mcp", [])
 
-    # Model feasibility query like "能跑 qwen2.5-7b 吗" or "deepseek-r1-14b 能不能跑"
-    if any(k in low for k in ("能跑", "能不能", "跑得动", "can i run", "fit")):
+    # Model launch vs feasibility queries
+    if any(k in low for k in ("启动", "怎么启动", "怎么跑", "launch")):
+        m = _MODEL_TOKEN_RE.search(text)
+        if m:
+            return ("launch", [m.group(1)])
+    if any(k in low for k in ("能跑", "能不能", "跑得动", "够不够", "跑得了", "装得下", "can i run", "fit")):
         m = _MODEL_TOKEN_RE.search(text)
         if m:
             return ("can", [m.group(1)])
 
     # Direct .py path typed into prompt -> run with OOM coroner
-    if low.endswith(".py") or ".py " in low:
+    if py_match:
         try:
             parts = shlex.split(text, posix=(sys.platform != "win32"))
         except ValueError:
             parts = text.split()
-        return ("run", parts)
+        first = parts[0].lower() if parts else ""
+        if first.endswith(".py") or first in ("python", "python3", "python.exe", "python3.exe"):
+            return ("run", parts)
+        flags = [tok for tok in parts if tok.startswith("-")]
+        return ("run", [py_match.group(1), *flags])
 
     # Single known model name typed directly -> estimate can-i-run
     m = _MODEL_TOKEN_RE.fullmatch(text)

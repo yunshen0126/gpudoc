@@ -380,10 +380,14 @@ def watch_gpu(
     pid: Optional[int] = None,
     on_sample: Optional[Callable[[WatchSample, list[WatchSample]], None]] = None,
 ) -> WatchReport:
-    """Monitor live GPU and host telemetry; ``duration <= 0`` runs until Ctrl+C."""
+    """Monitor live GPU and host telemetry; ``duration == 0`` runs until Ctrl+C."""
+    if float(duration) < 0.0:
+        raise ValueError("duration must be >= 0 (use 0 for continuous mode).")
+    if float(interval) <= 0.0:
+        raise ValueError("interval must be > 0.")
     info = get_gpu_info(device_index=device_index)
     interval = max(0.1, float(interval))
-    continuous = float(duration) <= 0.0
+    continuous = float(duration) == 0.0
     target_duration = 0.0 if continuous else max(interval, float(duration))
 
     # Prime psutil CPU counters before sampling loop

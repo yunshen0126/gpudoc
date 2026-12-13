@@ -29,12 +29,12 @@ Stop guessing PyTorch batch sizes, hunting invisible Windows `nvidia-smi` `N/A` 
 | :--- | :---: | :---: | :---: |
 | Windows per-process VRAM (no `N/A`) | ❌ | Partial | ✅ Native PDH Dedicated & Shared |
 | Silent Windows WDDM RAM-spill guard | ❌ | ❌ | ✅ Blocks sluggish system-RAM overflow |
-| Zero-invasion **OOM line-number coroner & AST auto-fixer** | ❌ | ❌ | ✅ Pinpoints & patches `file.py:line` (`run` / `fix`) |
+| Zero-invasion **OOM line-number coroner & AST auto-fixer** | ❌ | ❌ | ✅ Pinpoints & patches files or whole `src/` (`run` / `fix`) |
 | Interactive offline VRAM timeline microscope (`trace`) | ❌ | ❌ | ✅ Single-file HTML5 `<canvas>` + Top-15 hotspots |
 | Overnight anti-OOM airbag & webhook alerts (`shield`) | ❌ | ❌ | ✅ Mid-run reclaim + Feishu/DingTalk/Discord/Slack |
 | Graceful VRAM cleaner (`Ollama` + `Wallpaper`) | ❌ | ❌ | ✅ Pauses & auto-restores on exit |
 | Zero-download LLM estimator & launcher (`can` / `launch`) | ❌ | ❌ | ✅ Auto-tunes Ollama / llama-server / vLLM |
-| Zero-dependency multi-GPU Web Cockpit (`serve`) | ❌ | ❌ | ✅ Live dashboard + REST API + `--token` auth |
+| Zero-dependency multi-GPU Web Cockpit (`serve`) | ❌ | ❌ | ✅ OLED oscilloscope + model fit calc + `--token` auth |
 | PyTorch VRAM anatomy & batch auto-tuner (`fit`) | ❌ | ❌ | ✅ FP32 / AMP / GradCkpt + TL;DR |
 | Native stdio **MCP Server** for AI Agents | ❌ | ❌ | ✅ 7 tools for Cursor / Claude Code / Antigravity |
 | Full bilingual UI (`English` / `中文`) | ❌ | ❌ | ✅ Auto-detects OS locale |
@@ -55,15 +55,15 @@ Run `gpudoc` in any terminal to launch the **Agent-style interactive console** (
 gpudoc --oneshot               # Instant grouped VRAM scan (no torch needed, <0.8s)
 gpudoc scan --all --cmd        # Multi-GPU Linux server scan + zombie detection + cleanest GPU
 gpudoc ui                      # Full-screen interactive GPU cockpit TUI
-gpudoc serve --port 8765       # Zero-dependency live multi-GPU Web Cockpit + REST API
+gpudoc serve --port 8765       # OLED multi-GPU Web Cockpit + built-in model fit calculator
 gpudoc watch --duration 0      # Live animated bottleneck/leak/throttle monitor
 gpudoc doctor                  # Scan + 3s live GPU telemetry checkup
 gpudoc clean --dry-run         # Preview safe Ollama unload & Wallpaper Engine pause
-gpudoc boost train.py          # Clear VRAM, watch/coroner run, restore wallpaper on exit
-gpudoc run train.py            # Zero-invasion OOM Post-Mortem coroner
+gpudoc run --boost train.py    # Clear VRAM, watch/coroner run, restore wallpaper on exit
+gpudoc run --trace train.py    # Export offline interactive HTML VRAM timeline & hotspot microscope
+gpudoc run --shield train.py   # Overnight anti-OOM airbag + crash dump + webhook notifications
+gpudoc fix src/                # Recursively audit & patch an entire PyTorch project directory
 gpudoc fix train.py --verify   # AST auto-surgeon with diff & Before/After GPU verification
-gpudoc trace train.py          # Export offline interactive HTML VRAM timeline & hotspot microscope
-gpudoc shield train.py         # Overnight anti-OOM airbag + crash dump + webhook notifications
 gpudoc can qwen2.5-7b          # 0-download feasibility & max safe Q4 context length
 gpudoc launch qwen2.5-7b       # Auto-tune Ollama / llama-server / vLLM flags (+ --exec)
 gpudoc bench --quick           # Empirical GEMM TFLOPS, VRAM BW, PCIe H2D & Ridge Points

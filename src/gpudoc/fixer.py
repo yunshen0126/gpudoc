@@ -90,6 +90,17 @@ class FixReport:
 
 
 @dataclass
+class DirFixReport:
+    root_path: str
+    scanned_files: int = 0
+    files_with_issues: int = 0
+    total_fixes: int = 0
+    applied: bool = False
+    skipped_syntax_errors: list[tuple[str, str]] = field(default_factory=list)
+    reports: list[FixReport] = field(default_factory=list)
+
+
+@dataclass
 class _SpanEdit:
     start: int
     end: int
@@ -614,4 +625,61 @@ def fix_script(
         backup_path=backup_path,
         output_path=written_output,
         verification=verification,
+    )
+
+
+_IGNORE_DIRS = {
+    ".git",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "node_modules",
+    "build",
+    "dist",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+}
+
+
+def fix_directory(
+    dir_path: str,
+    apply: bool = False,
+    lang: str = "en",
+) -> DirFixReport:
+    """Recursively scan all ``*.py`` files inside ``dir_path`` for PyTorch OOM/perf anti-patterns."""
+    root = Path(dir_path).resolve()
+    if not root.is_dir():
+        raise NotADirectoryError(f"Directory not found: {root}")
+
+    py_files: list[Path] = []
+    for cur_dir, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in _IGNORE_DIRS and not d.startswith("."))
+        for fname in sorted(files):
+            if fname.endswith(".py"):
+                py_files.append(Path(cur_dir) / fname)
+
+    reports: list[FixReport] = []
+    skipped: list[tuple[str, str]] = []
+    total_fixes = 0
+
+    for py_file in py_files:
+        rel = str(py_file.relative_to(root))
+        try:
+            rep = fix_script(str(py_file), apply=apply, verify=False, lang=lang)
+        except (SyntaxError, UnicodeDecodeError) as exc:
+            skipped.append((rel, str(exc)))
+            continue
+        if rep.fixes:
+            reports.append(rep)
+            total_fixes += len(rep.fixes)
+
+    return DirFixReport(
+        root_path=str(root),
+        scanned_files=len(py_files),
+        files_with_issues=len(reports),
+        total_fixes=total_fixes,
+        applied=apply and total_fixes > 0,
+        skipped_syntax_errors=skipped,
+        reports=reports,
     )

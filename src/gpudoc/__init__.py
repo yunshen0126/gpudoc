@@ -19,7 +19,7 @@ from gpudoc.scanner import (
 )
 from gpudoc.watcher import HostContender, SlowdownFinding, WatchReport, WatchSample, watch_gpu
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 _LAZY_BENCH = {"HardwareBenchmark", "PrecisionBench", "run_benchmark"}
 _LAZY_PROF = {
@@ -34,7 +34,15 @@ _LAZY_PROF = {
 }
 _LAZY_EXPORT = {"export_bench_svg", "export_can_i_run_svg", "export_fit_svg"}
 _LAZY_RUN = {"RunReport", "run_monitored"}
-_LAZY_FIX = {"CodeFix", "FixReport", "FixVerification", "analyze_and_patch_source", "fix_script"}
+_LAZY_FIX = {
+    "CodeFix",
+    "DirFixReport",
+    "FixReport",
+    "FixVerification",
+    "analyze_and_patch_source",
+    "fix_directory",
+    "fix_script",
+}
 _LAZY_TRACE = {"TracePoint", "TraceReport", "render_trace_html", "run_trace"}
 _LAZY_SHIELD = {"ShieldEvent", "ShieldReport", "run_shielded", "send_webhook_notification"}
 _LAZY_LAUNCH = {"EngineLaunchPlan", "LaunchPlanReport", "build_launch_plan", "execute_launch_plan"}
@@ -123,6 +131,7 @@ __all__ = [
     "watch_gpu",
     # v2.0.0
     "CodeFix",
+    "DirFixReport",
     "EngineLaunchPlan",
     "FixReport",
     "FixVerification",
@@ -135,6 +144,7 @@ __all__ = [
     "build_launch_plan",
     "create_server",
     "execute_launch_plan",
+    "fix_directory",
     "fix_script",
     "render_trace_html",
     "run_shielded",
