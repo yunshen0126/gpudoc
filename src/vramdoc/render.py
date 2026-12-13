@@ -636,10 +636,15 @@ def render_can_i_run(report: "CanIRunReport", console: Console, lang: str = "zh"
             note_col = f"{s.margin_gb:.1f} GB"
 
         if s.max_context is not None:
-            note_col += f" (max ctx ~{s.max_context:,})"
+            note_col += f" ({t('cir_max_ctx_note', lang, ctx=s.max_context)})"
+
+        mode_key = f"cir_mode_{s.mode}"
+        mode_lbl = t(mode_key, lang) if mode_key != s.mode else s.mode_label
+        if mode_lbl == mode_key:
+            mode_lbl = s.mode_label
 
         table.add_row(
-            s.mode_label,
+            mode_lbl,
             s.quant,
             f"{s.weights_gb:.1f} GB",
             f"{s.kv_or_opt_gb:.1f} GB",
@@ -683,7 +688,18 @@ def render_clean(report: "CleanReport", console: Console, lang: str = "zh") -> N
 
     for a in report.actions:
         col = "green" if a.status == "applied" else ("yellow" if a.status == "dry_run" else "red")
-        table.add_row(a.action, a.target, f"[{col}]{a.status}[/]", a.detail)
+        act_lbl = t(f"clean_act_{a.action}", lang)
+        if act_lbl.startswith("clean_act_"):
+            act_lbl = a.action
+        st_lbl = t(f"clean_st_{a.status}", lang)
+        if st_lbl.startswith("clean_st_"):
+            st_lbl = a.status
+        detail_lbl = a.detail
+        if a.action == "wallpaper_pause" and a.status == "dry_run":
+            detail_lbl = t("clean_detail_wallpaper_dry", lang)
+        elif a.action == "wallpaper_pause" and a.status == "applied":
+            detail_lbl = t("clean_detail_wallpaper_ok", lang)
+        table.add_row(act_lbl, a.target, f"[{col}]{st_lbl}[/]", detail_lbl)
     console.print(table)
 
 
@@ -722,7 +738,16 @@ def render_run_report(report: "RunReport", console: Console, lang: str = "zh") -
                 f"  [yellow]{idx}.[/] [bold]{loc}[/]  "
                 f"([cyan]{c.get('total_mb', 0):.1f} MiB[/], {c.get('block_count', 0)} blocks)"
             )
-            if c.get("code"):
+            ctx_lines = c.get("context_lines") or []
+            if idx == 1 and ctx_lines:
+                for ctx in ctx_lines:
+                    ln_num = ctx.get("line", 0)
+                    txt = ctx.get("text", "")
+                    if ctx.get("is_target"):
+                        lines.append(f"      [bold red]> {ln_num:4d} | {txt}[/]")
+                    else:
+                        lines.append(f"      [dim]  {ln_num:4d} | {txt}[/]")
+            elif c.get("code"):
                 lines.append(f"      [dim]> {c['code']}[/]")
 
         lines.append(f"\n[bold green]{t('watch_fix_label', lang)}[/]{fix_txt}")

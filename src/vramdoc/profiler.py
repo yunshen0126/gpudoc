@@ -426,6 +426,23 @@ def _probe_single_step(
                 shared_spill_mb=shared_delta,
             )
 
+        if measure_steps <= 0:
+            resid_act = max(0.0, round(peak_alloc_mb - params_mb - grad_mb - opt_mb, 2))
+            return _ProbeOutcome(
+                ok=True,
+                reason="ok",
+                params_mb=params_mb,
+                gradients_mb=grad_mb,
+                optimizer_mb=opt_mb,
+                activations_mb=round(max(act_mb, resid_act), 2),
+                fragmentation_mb=max(0.0, round(peak_res_mb - peak_alloc_mb, 2)),
+                peak_allocated_mb=peak_alloc_mb,
+                peak_reserved_mb=peak_res_mb,
+                shared_spill_mb=shared_delta,
+                step_time_ms=0.0,
+                samples_per_sec=0.0,
+            )
+
         # Timed steps
         start = torch.cuda.Event(enable_timing=True)
         end = torch.cuda.Event(enable_timing=True)
@@ -602,8 +619,10 @@ def find_max_batch(
     budget_mb: Optional[float] = None,
     max_batch_size: int = 128,
     min_batch_size: int = 1,
+    start_batch: int = 1,
+    on_step: Optional[Callable[[int], None]] = None,
 ) -> tuple[int, Optional[_ProbeOutcome], str]:
-    """Find maximum safe batch size via exponential probe + binary search."""
+    """Find maximum safe batch size via fast single-step probe + binary search."""
     device = torch.device(f"cuda:{device_index}")
     if budget_mb is None:
         free_b, _ = torch.cuda.mem_get_info(device)
@@ -615,21 +634,35 @@ def find_max_batch(
     best_outcome: Optional[_ProbeOutcome] = None
     fail_reason = "ok"
 
-    # Phase 1: exponential ramp
-    bs = max(1, min_batch_size)
-    first_fail: Optional[int] = None
-    while bs <= max_batch_size:
-        res = _run_probe(
+    def _probe_fast(batch_val: int, steps: int = 0) -> _ProbeOutcome:
+        if on_step is not None:
+            on_step(batch_val)
+        return _run_probe(
             spec=spec,
-            batch_size=bs,
+            batch_size=batch_val,
             dtype=dtype,
             use_grad_checkpoint=use_grad_checkpoint,
             device=device,
             device_index=device_index,
             budget_mb=budget_mb,
             base_shared_mb=base_shared_mb,
-            measure_steps=2,
+            measure_steps=steps,
         )
+
+    # Phase 1: exponential ramp (if start_batch > 1 fails, fall back smoothly to min_batch_size)
+    bs = max(min_batch_size, min(start_batch, max_batch_size))
+    first_fail: Optional[int] = None
+    if bs > min_batch_size:
+        res_start = _probe_fast(bs, steps=0)
+        if res_start.ok:
+            best_bs = bs
+            best_outcome = res_start
+            bs = min(bs * 2, max_batch_size) if bs < max_batch_size else max_batch_size + 1
+        else:
+            bs = max(1, min_batch_size)
+
+    while bs <= max_batch_size:
+        res = _probe_fast(bs, steps=0)
         if res.ok:
             best_bs = bs
             best_outcome = res
@@ -647,17 +680,7 @@ def find_max_batch(
         hi = first_fail - 1
         while lo <= hi:
             mid = (lo + hi) // 2
-            res = _run_probe(
-                spec=spec,
-                batch_size=mid,
-                dtype=dtype,
-                use_grad_checkpoint=use_grad_checkpoint,
-                device=device,
-                device_index=device_index,
-                budget_mb=budget_mb,
-                base_shared_mb=base_shared_mb,
-                measure_steps=2,
-            )
+            res = _probe_fast(mid, steps=0)
             if res.ok:
                 best_bs = mid
                 best_outcome = res
@@ -668,17 +691,7 @@ def find_max_batch(
 
     # Final clean timing measurement at best_bs; back off cleanly if multi-step caching exceeds budget
     while best_bs > 0:
-        outcome = _run_probe(
-            spec=spec,
-            batch_size=best_bs,
-            dtype=dtype,
-            use_grad_checkpoint=use_grad_checkpoint,
-            device=device,
-            device_index=device_index,
-            budget_mb=budget_mb,
-            base_shared_mb=base_shared_mb,
-            measure_steps=3,
-        )
+        outcome = _probe_fast(best_bs, steps=3)
         if outcome.ok:
             best_outcome = outcome
             break
@@ -876,7 +889,7 @@ def diagnose(
     headroom_mb: float = 512.0,
     include_recipes: Optional[list[str]] = None,
     with_bench: bool = False,
-    on_progress: Optional[Callable[[str], None]] = None,
+    on_progress: Optional[Callable[[str, dict[str, Any]], None]] = None,
 ) -> DiagnosisReport:
     """Run full VRAM diagnosis, safe batch search, and optimization recommendations."""
     if not torch.cuda.is_available():
@@ -889,14 +902,14 @@ def diagnose(
             raise ValueError("input_fn is required when passing a model_fn callable.")
         spec = FitSpec(name=name, model_fn=spec_or_model_fn, input_fn=input_fn, loss_fn=loss_fn)
 
-    def _prog(msg: str) -> None:
+    def _prog(event: str, **kwargs: Any) -> None:
         if on_progress is not None:
-            on_progress(msg)
+            on_progress(event, kwargs)
 
     device = torch.device(f"cuda:{device_index}")
     _cleanup_cuda(device)
 
-    _prog("Scanning GPU headroom...")
+    _prog("scan")
     scan = scan_gpu(device_index=device_index)
     # Use the tighter of NVML free and torch mem_get_info
     torch_free_b, _ = torch.cuda.mem_get_info(device)
@@ -927,8 +940,9 @@ def diagnose(
     recipes: list[RecipeResult] = []
     outcomes_by_recipe: dict[str, tuple[int, Optional[_ProbeOutcome], Optional[torch.dtype], bool]] = {}
 
+    fp32_hint_bs = 1
     for key, label, dtype, use_ckpt in candidate_recipes:
-        _prog(f"Probing {label}...")
+        start_bs = fp32_hint_bs if key != "fp32" else 1
         max_bs, outcome, fail_reason = find_max_batch(
             spec=spec,
             dtype=dtype,
@@ -936,7 +950,11 @@ def diagnose(
             device_index=device_index,
             budget_mb=budget_mb,
             max_batch_size=max_batch_size,
+            start_batch=start_bs,
+            on_step=lambda cur_bs, _lbl=label: _prog("probe", label=_lbl, bs=cur_bs),
         )
+        if key == "fp32" and max_bs > 1:
+            fp32_hint_bs = max_bs
         outcomes_by_recipe[key] = (max_bs, outcome, dtype, use_ckpt)
         if max_bs == 0 or outcome is None:
             recipes.append(
@@ -986,7 +1004,7 @@ def diagnose(
             break
 
     if ref_key is not None:
-        _prog("Profiling layer activation hotspots...")
+        _prog("hotspots")
         ref_bs, ref_out, ref_dtype, _ = outcomes_by_recipe[ref_key]
         if ref_out is not None:
             hotspots = _profile_layer_hotspots(
@@ -1008,7 +1026,7 @@ def diagnose(
 
     benchmark = load_cached_benchmark(scan.device.name)
     if with_bench or benchmark is None:
-        _prog("Running quick hardware Roofline benchmark...")
+        _prog("bench")
         try:
             benchmark = run_benchmark(device_index=device_index, quick=True, save_cache=True)
         except Exception:

@@ -40,14 +40,23 @@ class RunReport:
         return data
 
 
+def normalize_command(command: list[str]) -> list[str]:
+    """Auto-prepend ``sys.executable`` when the user passes a ``.py`` script directly."""
+    if not command:
+        raise ValueError("No command provided.")
+    cmd = list(command)
+    if cmd[0].lower().endswith(".py"):
+        cmd.insert(0, sys.executable)
+    return cmd
+
+
 def run_monitored(
     command: list[str],
     device_index: int = 0,
     boost: bool = False,
 ) -> RunReport:
     """Run ``command`` with zero-invasion PyTorch OOM coroner hook and live GPU telemetry."""
-    if not command:
-        raise ValueError("No command provided.")
+    resolved_cmd = normalize_command(command)
 
     hook_dir = str(Path(__file__).resolve().parent / "_hook_site")
     fd, report_path = tempfile.mkstemp(prefix="vramdoc_oom_", suffix=".json")
@@ -74,7 +83,7 @@ def run_monitored(
 
     with boost_context(device_index=device_index, enabled=boost) as boost_rep:
         t0 = time.perf_counter()
-        proc = subprocess.Popen(command, env=env)
+        proc = subprocess.Popen(resolved_cmd, env=env)
 
         def _monitor_loop() -> None:
             while not stop_event.is_set():
@@ -123,7 +132,7 @@ def run_monitored(
     avg_util = round(sum(utils) / len(utils), 1) if utils else 0.0
 
     return RunReport(
-        command=list(command),
+        command=resolved_cmd,
         exit_code=exit_code,
         duration_s=duration,
         peak_vram_mb=round(stats["peak_vram"], 1),

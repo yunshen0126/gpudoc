@@ -1,0 +1,277 @@
+"""Claude Code / OpenCode style interactive console for vramdoc (`vramdoc` / `vramdoc shell`)."""
+
+from __future__ import annotations
+
+import re
+import shlex
+import sys
+from typing import Optional
+
+from rich.panel import Panel
+from rich.text import Text
+
+from vramdoc import __version__
+from vramdoc.i18n import t
+from vramdoc.render import (
+    make_console,
+    render_benchmark,
+    render_can_i_run,
+    render_clean,
+    render_diagnosis,
+    render_run_report,
+    render_scan,
+    render_scan_all,
+    render_watch,
+)
+from vramdoc.scanner import scan_all_gpus, scan_gpu
+
+_MODEL_TOKEN_RE = re.compile(
+    r"([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+|"
+    r"(?:qwen2\.5|llama3\.[12]|deepseek-r1|mistral|gemma2|gpt2|sdxl|flux\.1-dev|whisper)"
+    r"[-:a-zA-Z0-9_.]*)",
+    re.IGNORECASE,
+)
+
+
+def parse_shell_input(raw: str) -> tuple[str, list[str]]:
+    """Parse slash commands or natural-language Chinese/English queries into ``(intent, args)``."""
+    text = (raw or "").strip()
+    if not text:
+        return ("noop", [])
+
+    low = text.lower()
+    if low in ("q", "quit", "exit", "/q", "/quit", "/exit", "退出"):
+        return ("exit", [])
+    if low in ("?", "/?", "/help", "help", "帮助"):
+        return ("help", [])
+
+    # Explicit slash commands
+    if text.startswith("/"):
+        try:
+            parts = shlex.split(text[1:], posix=(sys.platform != "win32"))
+        except ValueError:
+            parts = text[1:].split()
+        if not parts:
+            return ("help", [])
+        cmd = parts[0].lower()
+        rest = parts[1:]
+        alias_map = {
+            "s": "scan",
+            "scan": "scan",
+            "ui": "ui",
+            "w": "watch",
+            "watch": "watch",
+            "doc": "doctor",
+            "doctor": "doctor",
+            "can": "can",
+            "can-i-run": "can",
+            "fit": "fit",
+            "run": "run",
+            "boost": "boost",
+            "clean": "clean",
+            "bench": "bench",
+            "mcp": "mcp",
+            "lang": "lang",
+            "help": "help",
+            "q": "exit",
+            "quit": "exit",
+            "exit": "exit",
+        }
+        return (alias_map.get(cmd, "unknown"), rest if cmd in alias_map else [text])
+
+    # Natural-language Chinese / English shortcuts (zero-latency local matching)
+    if any(k in low for k in ("谁占", "显存占用", "看看显存", "查显存", "scan")):
+        return ("scan", ["--all"] if ("多卡" in low or "all" in low) else [])
+    if any(k in low for k in ("指挥舱", "面板", "tui", "仪表盘")):
+        return ("ui", [])
+    if any(k in low for k in ("全面体检", "体检", "doctor")):
+        return ("doctor", [])
+    if any(k in low for k in ("监控", "卡吗", "为什么慢", "降频", "watch")):
+        return ("watch", [])
+    if any(k in low for k in ("清场", "清理显存", "释放显存", "clean")):
+        return ("clean", ["--dry-run"] if ("预演" in low or "dry" in low) else [])
+    if any(k in low for k in ("跑分", "算力", "带宽", "bench")):
+        return ("bench", ["--quick"])
+    if "mcp" in low:
+        return ("mcp", [])
+
+    # Model feasibility query like "能跑 qwen2.5-7b 吗" or "deepseek-r1-14b 能不能跑"
+    if any(k in low for k in ("能跑", "能不能", "跑得动", "can i run", "fit")):
+        m = _MODEL_TOKEN_RE.search(text)
+        if m:
+            return ("can", [m.group(1)])
+
+    # Direct .py path typed into prompt -> run with OOM coroner
+    if low.endswith(".py") or ".py " in low:
+        try:
+            parts = shlex.split(text, posix=(sys.platform != "win32"))
+        except ValueError:
+            parts = text.split()
+        return ("run", parts)
+
+    # Single known model name typed directly -> estimate can-i-run
+    m = _MODEL_TOKEN_RE.fullmatch(text)
+    if m:
+        return ("can", [m.group(1)])
+
+    return ("unknown", [text])
+
+
+def _print_banner(console, device_index: int, lang: str) -> None:
+    try:
+        rep = scan_gpu(device_index=device_index)
+        d = rep.device
+        gpu_line = t(
+            "shell_gpu_bar",
+            lang,
+            name=d.name,
+            free=d.free_mb / 1024.0,
+            total=d.total_mb / 1024.0,
+            reclaim=rep.reclaimable_mb,
+        )
+    except Exception:
+        gpu_line = "GPU ready"
+
+    body = (
+        f"[bold cyan]vramdoc[/] [dim]v{__version__}[/]  —  {t('shell_subtitle', lang)}\n"
+        f"[green]{gpu_line}[/]\n"
+        f"[dim]{t('shell_hints', lang)}[/]"
+    )
+    console.print(Panel(body, border_style="cyan"))
+
+
+def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
+    """Launch Agent-style interactive slash/natural-language REPL."""
+    console = make_console()
+    cur_lang = lang
+    _print_banner(console, device_index=device_index, lang=cur_lang)
+
+    while True:
+        try:
+            raw = console.input("[bold cyan]vramdoc › [/]")
+        except (EOFError, KeyboardInterrupt):
+            console.print(f"\n[dim]{t('shell_bye', cur_lang)}[/]")
+            break
+
+        intent, args = parse_shell_input(raw)
+        if intent == "noop":
+            continue
+        if intent == "exit":
+            console.print(f"[dim]{t('shell_bye', cur_lang)}[/]")
+            break
+        if intent == "help":
+            console.print(
+                Panel(
+                    Text(t("shell_help_body", cur_lang)),
+                    title=t("shell_help_title", cur_lang),
+                    border_style="blue",
+                )
+            )
+            continue
+        if intent == "lang":
+            if args and args[0].lower() in ("zh", "en"):
+                cur_lang = args[0].lower()
+            else:
+                cur_lang = "en" if cur_lang == "zh" else "zh"
+            console.print(f"[green]Language -> {cur_lang}[/]")
+            continue
+
+        try:
+            if intent == "scan":
+                if "--all" in args:
+                    render_scan_all(scan_all_gpus(), console, lang=cur_lang)
+                else:
+                    render_scan(scan_gpu(device_index=device_index), console, lang=cur_lang)
+            elif intent == "ui":
+                from vramdoc.tui import run_tui
+
+                run_tui(device_index=device_index, lang=cur_lang, once=("--once" in args))
+            elif intent == "watch":
+                from rich.live import Live
+                from vramdoc.render import build_watch_live_panel
+                from vramdoc.scanner import get_gpu_info
+                from vramdoc.watcher import watch_gpu
+
+                dur = 5.0
+                if args:
+                    try:
+                        dur = float(args[0])
+                    except ValueError:
+                        dur = 5.0
+                info = get_gpu_info(device_index=device_index)
+                with Live(
+                    build_watch_live_panel(info.name, info.total_mb, [], duration=dur, lang=cur_lang),
+                    console=console,
+                    refresh_per_second=4,
+                    transient=True,
+                ) as live:
+                    w_rep = watch_gpu(
+                        device_index=device_index,
+                        duration=dur,
+                        interval=0.5,
+                        on_sample=lambda _s, arr: live.update(
+                            build_watch_live_panel(info.name, info.total_mb, arr, duration=dur, lang=cur_lang)
+                        ),
+                    )
+                render_watch(w_rep, console, lang=cur_lang)
+            elif intent == "doctor":
+                from vramdoc.watcher import watch_gpu
+
+                render_scan(scan_gpu(device_index=device_index), console, lang=cur_lang)
+                w_rep = watch_gpu(device_index=device_index, duration=3.0, interval=0.5)
+                render_watch(w_rep, console, lang=cur_lang)
+            elif intent == "can":
+                if not args:
+                    console.print("[yellow]Usage: /can <model_name> (e.g. /can qwen2.5-7b)[/]")
+                    continue
+                from vramdoc.estimator import estimate_can_i_run
+
+                cir = estimate_can_i_run(args[0], device_index=device_index, allow_network=("--offline" not in args))
+                render_can_i_run(cir, console, lang=cur_lang)
+            elif intent == "clean":
+                from vramdoc.booster import clean_vram
+
+                c_rep = clean_vram(device_index=device_index, dry_run=("--dry-run" in args))
+                render_clean(c_rep, console, lang=cur_lang)
+            elif intent == "bench":
+                from vramdoc.benchmark import run_benchmark
+
+                with console.status(t("bench_spinner", cur_lang), spinner="dots"):
+                    b_rep = run_benchmark(device_index=device_index, quick=True, save_cache=True)
+                render_benchmark(b_rep, console, lang=cur_lang)
+            elif intent == "fit":
+                if not args:
+                    console.print("[yellow]Usage: /fit resnet50|gpt2_small|vit_b_16|path/to/file.py:fn[/]")
+                    continue
+                from vramdoc.presets import PRESETS, get_preset, load_custom_target
+                from vramdoc.profiler import diagnose
+
+                target = args[0]
+                spec = get_preset(target) if target.lower() in PRESETS else load_custom_target(target)
+                with console.status(t("fit_spinner", cur_lang, msg=spec.name), spinner="dots") as status:
+                    f_rep = diagnose(
+                        spec,
+                        device_index=device_index,
+                        max_batch_size=64,
+                        on_progress=lambda ev, kw: status.update(
+                            t(f"fit_prog_{ev}" if ev in ("scan", "probe", "hotspots", "bench") else "fit_spinner", cur_lang, msg=ev, **kw)
+                        ),
+                    )
+                render_diagnosis(f_rep, console, lang=cur_lang)
+            elif intent in ("run", "boost"):
+                if not args:
+                    console.print("[yellow]Usage: /run <script.py> [args...][/]")
+                    continue
+                from vramdoc.runner import run_monitored
+
+                r_rep = run_monitored(args, device_index=device_index, boost=(intent == "boost"))
+                render_run_report(r_rep, console, lang=cur_lang)
+            elif intent == "mcp":
+                import json
+                from vramdoc.mcp_server import get_mcp_client_config
+
+                console.print(json.dumps(get_mcp_client_config(), indent=2, ensure_ascii=False))
+            else:
+                console.print(f"[yellow]{t('shell_unknown', cur_lang, raw=raw.strip())}[/]")
+        except Exception as exc:
+            console.print(f"[red]Error: {exc}[/]")

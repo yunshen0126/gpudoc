@@ -85,16 +85,39 @@ def _run_watch_with_live(
     type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
     help="UI language (auto detects OS locale).",
 )
+@click.option("--oneshot", is_flag=True, help="Run instant scan once and exit instead of interactive console.")
 @click.pass_context
-def main(ctx: click.Context, lang: str) -> None:
+def main(ctx: click.Context, lang: str, oneshot: bool) -> None:
     """vramdoc — VRAM Doctor for 8GB-16GB PyTorch users & shared GPU servers."""
     _configure_stdio()
     ctx.ensure_object(dict)
     ctx.obj["lang"] = lang.lower()
     if ctx.invoked_subcommand is None:
         resolved = _resolve_lang(ctx, lang)
-        report = scan_gpu(device_index=0)
-        render_scan(report, make_console(), lang=resolved)
+        console = make_console()
+        if console.is_terminal and not oneshot:
+            from vramdoc.shell import run_interactive_shell
+
+            run_interactive_shell(device_index=0, lang=resolved)
+        else:
+            report = scan_gpu(device_index=0)
+            render_scan(report, console, lang=resolved)
+
+
+@main.command()
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.pass_context
+def shell(ctx: click.Context, device: int, lang: str) -> None:
+    """Launch Agent-style interactive slash/natural-language console."""
+    from vramdoc.shell import run_interactive_shell
+
+    run_interactive_shell(device_index=device, lang=_resolve_lang(ctx, lang))
 
 
 @main.command()
@@ -340,6 +363,10 @@ def fit(
 
     spec = get_preset(preset) if preset else load_custom_target(target or "")
     if (not as_json) and console.is_terminal:
+        def _fit_prog(ev: str, kw: dict) -> None:
+            key = f"fit_prog_{ev}" if ev in ("scan", "probe", "hotspots", "bench") else "fit_spinner"
+            status.update(t(key, resolved_lang, msg=ev, **kw))
+
         with console.status(t("fit_spinner", resolved_lang, msg=spec.name), spinner="dots") as status:
             report = diagnose(
                 spec,
@@ -348,7 +375,7 @@ def fit(
                 max_batch_size=max_batch,
                 headroom_mb=headroom,
                 with_bench=with_bench,
-                on_progress=lambda msg: status.update(t("fit_spinner", resolved_lang, msg=msg)),
+                on_progress=_fit_prog,
             )
     else:
         report = diagnose(
@@ -425,6 +452,49 @@ def can_i_run(
         click.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
         return
     render_can_i_run(report, console, lang=resolved_lang)
+
+
+@main.command("can")
+@click.argument("model")
+@click.option("--seq", default=2048, show_default=True, type=int, help="Target sequence length.")
+@click.option("--batch", default=1, show_default=True, type=int, help="Target batch size.")
+@click.option("--vram-gb", default=None, type=float, help="Optional override GPU VRAM in GB.")
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--offline", is_flag=True, help="Do not query HuggingFace for config.json.")
+@click.option("--export", "export_path", default=None, help="Export dark SVG card to PATH.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.pass_context
+def can_alias(
+    ctx: click.Context,
+    model: str,
+    seq: int,
+    batch: int,
+    vram_gb: Optional[float],
+    device: int,
+    offline: bool,
+    export_path: Optional[str],
+    lang: str,
+    as_json: bool,
+) -> None:
+    """Short alias for `vramdoc can-i-run`."""
+    ctx.invoke(
+        can_i_run,
+        model=model,
+        seq=seq,
+        batch=batch,
+        vram_gb=vram_gb,
+        device=device,
+        offline=offline,
+        export_path=export_path,
+        lang=lang,
+        as_json=as_json,
+    )
 
 
 @main.command()

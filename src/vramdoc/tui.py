@@ -104,25 +104,25 @@ def build_cockpit_layout(
     layout["gpu_card"].update(Panel(gpu_body, title=f"GPU {d.index}", border_style="cyan"))
 
     # Upper right: Host + Throttles + Toast
-    thr_txt = ", ".join(throttles) if throttles else ("无降频" if lang == "zh" else "Normal")
+    thr_txt = ", ".join(throttles) if throttles else t("ui_throttle_ok", lang)
     thr_col = "bold red" if throttles else "green"
     host_body = (
         f"CPU  {make_bar(host_cpu / 100.0, 14)} [bold]{host_cpu:5.1f}%[/]\n"
         f"RAM  {make_bar(host_ram / 100.0, 14)} [bold]{host_ram:5.1f}%[/]\n"
-        f"Throttle: [{thr_col}]{thr_txt}[/]\n"
+        f"{t('ui_throttle_label', lang)}[{thr_col}]{thr_txt}[/]\n"
         f"[yellow]{toast}[/]"
     )
-    layout["host_card"].update(Panel(host_body, title="Host & Actions", border_style="yellow"))
+    layout["host_card"].update(Panel(host_body, title=t("ui_host_title", lang), border_style="yellow"))
 
-    # Lower: Interactive process table
+    # Lower: Interactive process table (protect numeric/tag columns, ellipsis only on note)
     table = Table(expand=True, show_lines=False)
     table.add_column(" ", width=2, no_wrap=True)
-    table.add_column(t("col_pids" if grouped else "col_pid", lang), justify="right", no_wrap=True)
-    table.add_column(t("col_process", lang), style="bold", no_wrap=True)
-    table.add_column(t("col_dedicated", lang), justify="right", no_wrap=True)
-    table.add_column(t("col_shared", lang), justify="right", no_wrap=True)
-    table.add_column(t("col_tag", lang), justify="center", no_wrap=True)
-    table.add_column(t("col_note", lang), style="dim", overflow="fold")
+    table.add_column(t("col_pids" if grouped else "col_pid", lang), justify="right", width=11, no_wrap=True)
+    table.add_column(t("col_process", lang), style="bold", width=22, no_wrap=True, overflow="ellipsis")
+    table.add_column(t("col_dedicated", lang), justify="right", width=10, no_wrap=True)
+    table.add_column(t("col_shared", lang), justify="right", width=9, no_wrap=True)
+    table.add_column(t("col_tag", lang), justify="center", width=9, no_wrap=True)
+    table.add_column(t("col_note", lang), style="dim", ratio=1, no_wrap=True, overflow="ellipsis")
 
     selectable: list[tuple[int, str, str]] = []
     if grouped:

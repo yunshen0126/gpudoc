@@ -18,7 +18,7 @@ from vramdoc.scanner import (
 )
 from vramdoc.watcher import HostContender, SlowdownFinding, WatchReport, WatchSample, watch_gpu
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 _LAZY_BENCH = {"HardwareBenchmark", "PrecisionBench", "run_benchmark"}
 _LAZY_PROF = {

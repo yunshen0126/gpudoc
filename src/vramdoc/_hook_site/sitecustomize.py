@@ -62,6 +62,31 @@ def _pick_user_frame(frames: list[dict]) -> tuple[str, int, str]:
     return "<unknown>", 0, "<unknown>"
 
 
+def _clean_oom_exception(exc_msg: str) -> str:
+    """Strip verbose PyTorch allocation-conf boilerplate so the core OOM reason stays clean."""
+    cleaned = exc_msg.strip()
+    for marker in (
+        "If reserved but unallocated memory is large",
+        "See documentation for Memory Management",
+    ):
+        idx = cleaned.find(marker)
+        if idx != -1:
+            cleaned = cleaned[:idx].strip()
+    return cleaned[:320]
+
+
+def _get_context_lines(filename: str, line: int) -> list[dict]:
+    """Capture neighboring source lines [line-1 .. line+3] around an allocation site."""
+    if line <= 0 or not filename or filename.startswith("<"):
+        return []
+    rows = []
+    for ln in range(max(1, line - 1), line + 4):
+        txt = linecache.getline(filename, ln)
+        if txt:
+            rows.append({"line": ln, "text": txt.rstrip(), "is_target": ln == line})
+    return rows
+
+
 def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
     buckets: dict[tuple[str, int, str], dict] = {}
     total_active_bytes = 0
@@ -107,6 +132,7 @@ def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
                 "line": ln,
                 "function": func,
                 "code": code_line,
+                "context_lines": _get_context_lines(fn, ln),
                 "block_count": info["count"],
                 "total_mb": round(info["bytes"] / _MIB, 2),
                 "max_block_mb": round(info["max_bytes"] / _MIB, 2),
@@ -126,7 +152,7 @@ def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
 
     return {
         "oom_detected": True,
-        "exception": exc_msg[:400],
+        "exception": _clean_oom_exception(exc_msg),
         "root_cause": root_cause,
         "total_active_mb": round(total_active_bytes / _MIB, 1),
         "culprits": culprits,

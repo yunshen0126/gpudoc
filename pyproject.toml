@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vramdoc"
-version = "0.3.0"
+version = "0.3.1"
 description = "VRAM Doctor for 8GB-16GB PyTorch users: real per-process VRAM radar, hardware Roofline benchmark, OOM anatomy & safe batch-size auto-tuner."
 readme = "README.md"
 requires-python = ">=3.10"

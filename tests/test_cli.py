@@ -19,12 +19,12 @@ def test_cli_help_and_version():
 
     ver = runner.invoke(main, ["version"])
     assert ver.exit_code == 0
-    assert "0.3.0" in ver.output
+    assert "0.3.1" in ver.output
 
 
 def test_cli_new_v03_commands():
     runner = CliRunner()
-    cir = runner.invoke(main, ["can-i-run", "qwen2.5-7b", "--vram-gb", "12", "--offline", "--json"])
+    cir = runner.invoke(main, ["can", "qwen2.5-7b", "--vram-gb", "12", "--offline", "--json"])
     assert cir.exit_code == 0
     assert json.loads(cir.output)["model"]["name"] == "Qwen2.5-7B"
 
