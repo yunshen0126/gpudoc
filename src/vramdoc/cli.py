@@ -15,7 +15,10 @@ from vramdoc.render import (
     build_watch_live_panel,
     make_console,
     render_benchmark,
+    render_can_i_run,
+    render_clean,
     render_diagnosis,
+    render_run_report,
     render_scan,
     render_scan_all,
     render_watch,
@@ -249,6 +252,7 @@ def doctor(ctx: click.Context, device: int, lang: str, as_json: bool) -> None:
     type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
     help="UI language.",
 )
+@click.option("--export", "export_path", default=None, help="Export dark SVG card to PATH.")
 @click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
 @click.pass_context
 def bench(
@@ -257,6 +261,7 @@ def bench(
     quick: bool,
     no_cache: bool,
     lang: str,
+    export_path: Optional[str],
     as_json: bool,
 ) -> None:
     """Measure real GEMM TFLOPS, VRAM bandwidth, PCIe H2D speed, and Roofline Ridge Points."""
@@ -269,6 +274,13 @@ def bench(
             result = run_benchmark(device_index=device, quick=quick, save_cache=not no_cache)
     else:
         result = run_benchmark(device_index=device, quick=quick, save_cache=not no_cache)
+
+    if export_path:
+        from vramdoc.exporter import export_bench_svg
+
+        saved = export_bench_svg(result, export_path)
+        if not as_json:
+            console.print(f"[green]{t('export_saved', resolved_lang, path=saved)}[/]")
 
     if as_json:
         click.echo(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
@@ -300,6 +312,7 @@ def bench(
     type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
     help="UI language.",
 )
+@click.option("--export", "export_path", default=None, help="Export dark SVG card to PATH.")
 @click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
 @click.pass_context
 def fit(
@@ -313,6 +326,7 @@ def fit(
     with_bench: bool,
     verbose: bool,
     lang: str,
+    export_path: Optional[str],
     as_json: bool,
 ) -> None:
     """Profile PyTorch VRAM anatomy, find safe batch sizes, and suggest fixes."""
@@ -346,10 +360,204 @@ def fit(
             with_bench=with_bench,
         )
 
+    if export_path:
+        from vramdoc.exporter import export_fit_svg
+
+        saved = export_fit_svg(report, export_path)
+        if not as_json:
+            console.print(f"[green]{t('export_saved', resolved_lang, path=saved)}[/]")
+
     if as_json:
         click.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
         return
     render_diagnosis(report, console, lang=resolved_lang, verbose=verbose)
+
+
+@main.command("can-i-run")
+@click.argument("model")
+@click.option("--seq", default=2048, show_default=True, type=int, help="Target sequence length.")
+@click.option("--batch", default=1, show_default=True, type=int, help="Target batch size.")
+@click.option("--vram-gb", default=None, type=float, help="Optional override GPU VRAM in GB.")
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--offline", is_flag=True, help="Do not query HuggingFace for config.json.")
+@click.option("--export", "export_path", default=None, help="Export dark SVG card to PATH.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.pass_context
+def can_i_run(
+    ctx: click.Context,
+    model: str,
+    seq: int,
+    batch: int,
+    vram_gb: Optional[float],
+    device: int,
+    offline: bool,
+    export_path: Optional[str],
+    lang: str,
+    as_json: bool,
+) -> None:
+    """Zero-download VRAM estimator for LLMs/Diffusion/Audio models."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    console = make_console()
+    from vramdoc.estimator import estimate_can_i_run
+
+    report = estimate_can_i_run(
+        model_query=model,
+        vram_gb=vram_gb,
+        seq_len=seq,
+        batch_size=batch,
+        device_index=device,
+        allow_network=not offline,
+    )
+    if export_path:
+        from vramdoc.exporter import export_can_i_run_svg
+
+        saved = export_can_i_run_svg(report, export_path)
+        if not as_json:
+            console.print(f"[green]{t('export_saved', resolved_lang, path=saved)}[/]")
+
+    if as_json:
+        click.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return
+    render_can_i_run(report, console, lang=resolved_lang)
+
+
+@main.command()
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--dry-run", is_flag=True, help="Preview actions without altering processes.")
+@click.option("--no-ollama", is_flag=True, help="Skip unloading Ollama models.")
+@click.option("--no-wallpaper", is_flag=True, help="Skip pausing Wallpaper Engine.")
+@click.option("--zombies", is_flag=True, help="Include suspected zombie compute processes.")
+@click.option("--yes", is_flag=True, help="Confirm terminating suspected zombies.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.pass_context
+def clean(
+    ctx: click.Context,
+    device: int,
+    dry_run: bool,
+    no_ollama: bool,
+    no_wallpaper: bool,
+    zombies: bool,
+    yes: bool,
+    lang: str,
+    as_json: bool,
+) -> None:
+    """Gracefully reclaim background VRAM (Ollama, Wallpaper Engine, zombies)."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    from vramdoc.booster import clean_vram
+
+    rep = clean_vram(
+        device_index=device,
+        dry_run=dry_run,
+        include_ollama=not no_ollama,
+        include_wallpaper=not no_wallpaper,
+        include_zombies=zombies,
+        yes=yes,
+    )
+    if as_json:
+        click.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False))
+        return
+    render_clean(rep, make_console(), lang=resolved_lang)
+
+
+@main.command(context_settings={"ignore_unknown_options": True})
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--boost", "use_boost", is_flag=True, help="Clear background VRAM before running and restore on exit.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.argument("command", nargs=-1, required=True)
+@click.pass_context
+def run(
+    ctx: click.Context,
+    device: int,
+    use_boost: bool,
+    lang: str,
+    as_json: bool,
+    command: tuple[str, ...],
+) -> None:
+    """Wrap any command with zero-invasion PyTorch OOM Post-Mortem & GPU telemetry."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    console = make_console()
+    if use_boost and not as_json:
+        console.print(f"[cyan]{t('boost_enter', resolved_lang)}[/]")
+
+    from vramdoc.runner import run_monitored
+
+    rep = run_monitored(list(command), device_index=device, boost=use_boost)
+    if use_boost and rep.boost_report and rep.boost_report.wallpaper_exe_paused and not as_json:
+        console.print(f"[green]{t('boost_exit', resolved_lang)}[/]")
+
+    if as_json:
+        click.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        render_run_report(rep, console, lang=resolved_lang)
+    ctx.exit(rep.exit_code)
+
+
+@main.command(context_settings={"ignore_unknown_options": True})
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.argument("command", nargs=-1, required=True)
+@click.pass_context
+def boost(
+    ctx: click.Context,
+    device: int,
+    lang: str,
+    command: tuple[str, ...],
+) -> None:
+    """Clear background VRAM, run your command with OOM coroner, and auto-restore on exit."""
+    ctx.invoke(run, device=device, use_boost=True, lang=lang, as_json=False, command=command)
+
+
+@main.command()
+@click.option("--print-config", is_flag=True, help="Print Cursor/Claude/Antigravity MCP JSON config and exit.")
+def mcp(print_config: bool) -> None:
+    """Start stdio MCP server for AI Coding Agents."""
+    from vramdoc.mcp_server import get_mcp_client_config, serve_stdio
+
+    if print_config:
+        click.echo(json.dumps(get_mcp_client_config(), indent=2, ensure_ascii=False))
+        return
+    serve_stdio()
+
+
+@main.command()
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option(
+    "--lang",
+    default="auto",
+    type=click.Choice(["auto", "zh", "en"], case_sensitive=False),
+    help="UI language.",
+)
+@click.option("--once", is_flag=True, help="Render one frame and exit (useful for snapshots/CI).")
+@click.pass_context
+def ui(ctx: click.Context, device: int, lang: str, once: bool) -> None:
+    """Launch full-screen interactive GPU cockpit TUI."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    from vramdoc.tui import run_tui
+
+    run_tui(device_index=device, lang=resolved_lang, once=once)
 
 
 if __name__ == "__main__":

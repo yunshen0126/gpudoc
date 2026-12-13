@@ -1,24 +1,24 @@
-# vramdoc
+# vramdoc v0.3
 
-**VRAM Doctor for 8GB–16GB PyTorch Users & Shared GPU Servers (Bilingual: 中文 / English).**
+**Built for Humans & AI Agents (Native MCP Server | Bilingual 中文 / English).**
 
-Stop guessing batch sizes, hunting invisible Windows `nvidia-smi` `N/A` VRAM consumers, or debugging slow/leaking training runs blind. `vramdoc` auto-detects your OS language (or switches via `--lang zh` / `--lang en`), exposes real per-app VRAM usage, runs a live animated GPU/CPU monitor, finds exact physical VRAM batch boundaries before Windows WDDM silently spills to system RAM, and outputs clean TL;DR prescriptions + structured `--json` telemetry for AI coding agents.
-
----
-
-## What's New in v0.2.0
-
-- **Auto Bilingual UI (`zh` / `en`)**: Automatically speaks Chinese on Chinese Windows/locales and English otherwise (override anytime with `--lang zh` or `--lang en`).
-- **Real-Time Live `watch` Dashboard**: Animated terminal progress bars, GPU utilization sparklines (`▁▂▃▄▅▆▇█`), default 5s quick check, plus continuous `--duration 0` mode (`Ctrl+C` to stop and summarize).
-- **Decluttered `scan` & Zero-Arg Entry**: Bare `vramdoc` runs an instant grouped VRAM checkup (`msedge.exe (x2)`); `--raw` restores per-PID rows, `--all --cmd` scans multi-GPU servers and flags `ZOMBIE?` compute holders.
-- **All-in-One `vramdoc doctor`**: Instant VRAM scan + 3-second live bottleneck check in one command.
-- **TL;DR Summary & Smart Prescriptions (`fit`)**: Top 3-second verdict card, visual share bars, and smart relevance filtering (never spams gradient checkpointing advice when your model easily fits in VRAM).
+The all-in-one GPU & VRAM Doctor for 8GB–16GB PyTorch users, local LLM builders, and shared Linux GPU servers.
 
 ---
 
-## Installation
+## What `vramdoc` Does (v0.3 Power Suite)
 
-Install in your GPU Python environment (or globally on a server with `pipx` so typing `vramdoc` wakes it anywhere):
+1. **`vramdoc` / `vramdoc scan`** — Exposes real per-app Dedicated & Shared VRAM on Windows (solving `nvidia-smi` `N/A`) and multi-GPU Linux servers (`--all --cmd`), groups duplicate browser processes, and flags `ZOMBIE?` compute holders.
+2. **`vramdoc run <cmd>` — Zero-Invasion OOM Post-Mortem Coroner** — Wrap any training command without editing a single line of code. If PyTorch OOMs, `vramdoc` captures live allocator snapshots before teardown and pinpoints the exact `file.py:line` causing `REPEATED_GRAPH_LEAK` (`losses.append(loss)`), `MISSING_NO_GRAD`, or `SINGLE_HUGE_ALLOC`.
+3. **`vramdoc clean` & `vramdoc boost -- <cmd>`** — Gracefully unloads Ollama models (`keep_alive: 0`) and pauses Wallpaper Engine (`-control pause`), then **automatically resumes your wallpaper** when training exits.
+4. **`vramdoc can-i-run <model>` — Zero-Download VRAM Estimator** — Resolves local/HuggingFace `config.json` (~2 KB) or built-in specs in <1s to tell you if FP16, INT8, Q4, LoRA, QLoRA, or Full Fine-Tune fits on your GPU + computes your max safe Q4 context length.
+5. **`vramdoc fit`** — Dissects PyTorch VRAM into weights/grads/optimizer/activations/cache, finds WDDM spill-safe max batch sizes via binary search, gives a 3-second TL;DR verdict, and exports dark geek SVG report cards (`--export card.svg`).
+6. **`vramdoc watch` & `vramdoc ui`** — Live animated GPU/CPU dashboard (`--duration 0` continuous mode) + full-screen `btop`-style cockpit TUI (`[↑/↓]` select, `[u]` unload Ollama, `[p]` pause wallpaper, `[x]` kill, `[l]` zh/en).
+7. **`vramdoc mcp` — Native AI Coding Agent Eye** — Zero-dependency stdio MCP Server (`vramdoc mcp --print-config`) for Cursor, Claude Code, and Antigravity.
+
+---
+
+## Quick Installation
 
 ```bash
 git clone https://github.com/<your-username>/vramdoc.git
@@ -26,77 +26,47 @@ cd vramdoc
 pip install -e . --no-build-isolation --no-deps
 ```
 
-`scan`, `watch`, and `doctor` lazy-load PyTorch so they launch in **< 0.8s**.
+---
+
+## Verified Showcase on RTX 3060 12GB
+
+### 1. Zero-Invasion OOM Post-Mortem (`vramdoc run python examples/leaky_oom_demo.py`)
+Catches the exact culprit line and block count when an autograd graph leak crashes training:
+```text
+OOM 显存验尸官 — 案发现场精准定位
+疑似计算图持续泄漏（同一行代码反复累积张量/未调 .item()）
+  1. examples/leaky_oom_demo.py:21 in train_with_leak()  (2136.1 MiB, 134 blocks)
+      > out = model(x)
+怎么解决：检查是否在列表/日志中直接保存了带梯度的 loss 张量，改用 `loss.item()` 或 `.detach()`。
+```
+
+### 2. Zero-Download Estimator (`vramdoc can-i-run qwen2.5-7b --export assets/can_i_run_qwen7b.svg`)
+![Can I Run Qwen2.5-7B](assets/can_i_run_qwen7b.svg)
+
+### 3. PyTorch Auto-Tuner (`vramdoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`)
+![Fit ResNet50](assets/fit_resnet50.svg)
+
+### 4. Give Your AI Coding Agent GPU Vision (`vramdoc mcp --print-config`)
+Paste the JSON output from `vramdoc mcp --print-config` into Cursor, Claude Code, or Antigravity so your agent can call `vramdoc_scan`, `vramdoc_watch`, `vramdoc_can_i_run`, `vramdoc_bench`, and `vramdoc_fit` directly.
 
 ---
 
-## CLI Quickstart
+## CLI Reference
 
 ```bash
-vramdoc                       # Instant grouped VRAM scan (auto zh/en)
-vramdoc scan --all --cmd      # Multi-GPU server overview, user/cmd, cleanest GPU pick
-vramdoc watch                 # 5s live animated bottleneck & leak telemetry (--duration 0 for continuous)
-vramdoc doctor                # One-shot VRAM scan + 3s live checkup
-vramdoc bench --quick         # Real GEMM TFLOPS, VRAM BW, PCIe Pageable vs Pinned, Ridge Points
-vramdoc fit --preset gpt2_small --max-batch 32
-vramdoc fit --target path/to/model.py:build_spec --target-batch 32
+vramdoc                                        # Instant grouped VRAM scan (auto zh/en)
+vramdoc scan --all --cmd                       # Multi-GPU server scan + cleanest GPU pick
+vramdoc doctor                                 # Scan + 3s live GPU telemetry checkup
+vramdoc watch --duration 0                     # Live animated monitor (Ctrl+C to summarize)
+vramdoc ui                                     # Full-screen interactive GPU cockpit TUI
+vramdoc clean --dry-run                        # Preview safe Ollama/Wallpaper reclamation
+vramdoc boost -- python train.py --epochs 10   # Clear VRAM, watch/coroner run, restore on exit
+vramdoc run python train.py                    # Zero-invasion OOM coroner & telemetry
+vramdoc can-i-run Qwen/Qwen2.5-7B-Instruct     # 0-download feasibility & max Q4 context
+vramdoc bench --quick --export bench.svg       # Empirical GEMM TFLOPS, VRAM & PCIe BW
+vramdoc fit --preset gpt2_small --export g.svg # PyTorch VRAM anatomy & batch auto-tuner
+vramdoc mcp --print-config                     # Print MCP server config for AI Agents
 ```
-
-Add `--lang zh` or `--lang en` to any command, or `--json` for AI coding agents (Cursor / Claude Code / Antigravity).
-
----
-
-## Real Verified RTX 3060 12GB Results
-
-### `vramdoc bench --quick`
-- **VRAM Copy Bandwidth:** `285.8 GB/s`
-- **PCIe H2D Bandwidth:** `10.65 GB/s` (Pageable) → `23.80 GB/s` (Pinned)
-- **GEMM Throughput & Roofline Ridge Points:**
-  - `FP32`: `6.56 TFLOPS` (`23.0 FLOPs/Byte`)
-  - `TF32`: `10.15 TFLOPS` (`35.5 FLOPs/Byte`)
-  - `FP16`: `21.43 TFLOPS` (`75.0 FLOPs/Byte`)
-  - `BF16`: `21.81 TFLOPS` (`76.3 FLOPs/Byte`)
-
-### `vramdoc fit --preset gpt2_small --max-batch 32` (`162.64M params`, `seq=512`, Safe Budget `10741 MiB`)
-
-| Recipe | Max Safe Batch | Peak Reserved | Step Time | Throughput |
-| :--- | :---: | :---: | :---: | :---: |
-| FP32 Baseline | 11 | 10688 MiB | 984.9 ms | 11.2 samples/s |
-| AMP FP16 + Scaler | 15 | 10284 MiB | 548.8 ms | 27.3 samples/s |
-| **AMP BF16 (Recommended)** | **15** | **10284 MiB** | **538.9 ms** | **27.8 samples/s (2.48x)** |
-| AMP BF16 + GradCkpt | 20 | 10458 MiB | 781.8 ms | 25.6 samples/s |
-
-### `vramdoc fit --preset resnet50 --max-batch 128` (`224x224`)
-
-| Recipe | Max Safe Batch | Peak Reserved | Step Time | Throughput |
-| :--- | :---: | :---: | :---: | :---: |
-| FP32 Baseline | 101 | 9994 MiB | 593.1 ms | 170.3 samples/s |
-| **AMP FP16 + Scaler (Recommended)** | **128+** | **6372 MiB** | **383.4 ms** | **333.8 samples/s (1.96x)** |
-| AMP BF16 | 128+ | 6668 MiB | 413.5 ms | 309.6 samples/s |
-
----
-
-## Python API (2-Line Integration)
-
-```python
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-import vramdoc
-
-report = vramdoc.diagnose(
-    lambda: nn.Sequential(nn.Linear(1024, 2048), nn.GELU(), nn.Linear(2048, 10)),
-    input_fn=lambda bs, dev: (torch.randn(bs, 1024, device=dev), torch.randint(0, 10, (bs,), device=dev)),
-    loss_fn=F.cross_entropy,
-    name="MyMLP",
-    target_effective_batch=32,
-)
-print(report.recommended_recipe, "grad_accum=", report.recommended_grad_accum)
-```
-
-See [examples/custom_model_example.py](examples/custom_model_example.py) for a runnable example.
-
----
 
 ## Running Tests
 

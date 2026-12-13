@@ -14,7 +14,10 @@ from vramdoc.watcher import WatchReport, WatchSample
 
 if TYPE_CHECKING:
     from vramdoc.benchmark import HardwareBenchmark
+    from vramdoc.booster import CleanReport
+    from vramdoc.estimator import CanIRunReport
     from vramdoc.profiler import DiagnosisReport, Prescription
+    from vramdoc.runner import RunReport
 
 _CATEGORY_STYLE = {
     "reclaimable_high": ("tag_reclaimable_high", "bold red"),
@@ -592,3 +595,135 @@ def render_diagnosis(
                 lines.append(f"[dim]{indented}[/]")
             lines.append("")
         console.print(Panel("\n".join(lines).rstrip(), title=t("fit_rx_title", lang), border_style="green"))
+
+
+def render_can_i_run(report: "CanIRunReport", console: Console, lang: str = "zh") -> None:
+    """Render zero-download model VRAM feasibility report."""
+    header = t(
+        "cir_header",
+        lang,
+        model=report.model.name,
+        params=report.model.params_b,
+        source=report.model.source,
+        gpu=report.gpu_name,
+        total_gb=report.gpu_total_gb,
+        free_gb=report.gpu_free_gb,
+        seq=report.seq_len,
+        bs=report.batch_size,
+    )
+    if report.max_q4_context is not None:
+        header += f"\n[bold cyan]{t('cir_max_ctx', lang, ctx=report.max_q4_context)}[/]"
+    console.print(Panel(header, title=t("cir_title", lang), border_style="cyan"))
+
+    table = Table(title=t("cir_table_title", lang), expand=True)
+    table.add_column(t("cir_col_mode", lang), style="bold")
+    table.add_column(t("cir_col_quant", lang), no_wrap=True)
+    table.add_column(t("cir_col_weights", lang), justify="right", no_wrap=True)
+    table.add_column(t("cir_col_state", lang), justify="right", no_wrap=True)
+    table.add_column(t("cir_col_total", lang), justify="right", no_wrap=True)
+    table.add_column(t("cir_col_status", lang), justify="center", no_wrap=True)
+    table.add_column(t("cir_col_note", lang), style="dim", overflow="fold")
+
+    for s in report.scenarios:
+        if s.status == "OK":
+            st_str = f"[bold green]{t('cir_status_ok', lang)}[/]"
+            note_col = f"+{s.margin_gb:.1f} GB"
+        elif s.status == "TIGHT":
+            st_str = f"[bold yellow]{t('cir_status_tight', lang)}[/]"
+            note_col = f"+{s.margin_gb:.1f} GB"
+        else:
+            st_str = f"[bold red]{t('cir_status_oom', lang)}[/]"
+            note_col = f"{s.margin_gb:.1f} GB"
+
+        if s.max_context is not None:
+            note_col += f" (max ctx ~{s.max_context:,})"
+
+        table.add_row(
+            s.mode_label,
+            s.quant,
+            f"{s.weights_gb:.1f} GB",
+            f"{s.kv_or_opt_gb:.1f} GB",
+            f"[bold]{s.total_gb:.1f} GB[/]",
+            st_str,
+            note_col,
+        )
+
+    console.print(table)
+    if report.recommended_cmd:
+        console.print(
+            Panel(
+                f"[bold green]{t('cir_suggestion', lang, cmd=report.recommended_cmd)}[/]",
+                border_style="green",
+            )
+        )
+
+
+def render_clean(report: "CleanReport", console: Console, lang: str = "zh") -> None:
+    """Render graceful VRAM cleanup summary."""
+    summary = t(
+        "clean_summary",
+        lang,
+        before=report.before_free_mb,
+        after=report.after_free_mb,
+        freed=report.net_freed_mb,
+    )
+    if report.dry_run:
+        summary += f"\n[yellow]{t('clean_dry', lang)}[/]"
+    console.print(Panel(summary, title=t("clean_title", lang), border_style="cyan"))
+
+    if not report.actions:
+        console.print(f"[dim]{t('clean_none', lang)}[/]")
+        return
+
+    table = Table(expand=True)
+    table.add_column(t("clean_col_action", lang), style="bold", no_wrap=True)
+    table.add_column(t("clean_col_target", lang), no_wrap=True)
+    table.add_column(t("clean_col_status", lang), justify="center", no_wrap=True)
+    table.add_column(t("clean_col_detail", lang), style="dim", overflow="fold")
+
+    for a in report.actions:
+        col = "green" if a.status == "applied" else ("yellow" if a.status == "dry_run" else "red")
+        table.add_row(a.action, a.target, f"[{col}]{a.status}[/]", a.detail)
+    console.print(table)
+
+
+def render_run_report(report: "RunReport", console: Console, lang: str = "zh") -> None:
+    """Render `vramdoc run` execution telemetry & OOM Post-Mortem Coroner panel."""
+    temp_s = f"{report.max_temp_c:.0f}C" if report.max_temp_c is not None else "N/A"
+    cmd_str = " ".join(report.command)
+    summary = t(
+        "run_summary",
+        lang,
+        cmd=cmd_str,
+        code=report.exit_code,
+        dur=report.duration_s,
+        peak=report.peak_vram_mb,
+        util=report.avg_gpu_util,
+        temp=temp_s,
+        spill=report.max_shared_spill_mb,
+    )
+    border = "red" if (report.oom_report or report.exit_code != 0) else "green"
+    console.print(Panel(summary, title=t("run_title", lang), border_style=border))
+
+    if report.oom_report and report.oom_report.get("oom_detected"):
+        oom = report.oom_report
+        cause_code = oom.get("root_cause", "GENERAL_OOM")
+        cause_txt = t(f"oom_cause_{cause_code}", lang)
+        fix_txt = t(f"oom_fix_{cause_code}", lang)
+
+        lines = [
+            f"[bold red]{cause_txt}[/]",
+            f"[dim]{oom.get('exception', '')}[/]\n",
+            f"[bold]{t('oom_culprit_hdr', lang)}[/]",
+        ]
+        for idx, c in enumerate(oom.get("culprits", []), start=1):
+            loc = f"{c.get('filename')}:{c.get('line')} in {c.get('function')}()"
+            lines.append(
+                f"  [yellow]{idx}.[/] [bold]{loc}[/]  "
+                f"([cyan]{c.get('total_mb', 0):.1f} MiB[/], {c.get('block_count', 0)} blocks)"
+            )
+            if c.get("code"):
+                lines.append(f"      [dim]> {c['code']}[/]")
+
+        lines.append(f"\n[bold green]{t('watch_fix_label', lang)}[/]{fix_txt}")
+        console.print(Panel("\n".join(lines), title=t("oom_title", lang), border_style="red"))

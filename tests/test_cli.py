@@ -19,7 +19,22 @@ def test_cli_help_and_version():
 
     ver = runner.invoke(main, ["version"])
     assert ver.exit_code == 0
-    assert "0.2.0" in ver.output
+    assert "0.3.0" in ver.output
+
+
+def test_cli_new_v03_commands():
+    runner = CliRunner()
+    cir = runner.invoke(main, ["can-i-run", "qwen2.5-7b", "--vram-gb", "12", "--offline", "--json"])
+    assert cir.exit_code == 0
+    assert json.loads(cir.output)["model"]["name"] == "Qwen2.5-7B"
+
+    cln = runner.invoke(main, ["clean", "--dry-run", "--no-ollama", "--json"])
+    assert cln.exit_code == 0
+    assert json.loads(cln.output)["dry_run"] is True
+
+    mcp_cfg = runner.invoke(main, ["mcp", "--print-config"])
+    assert mcp_cfg.exit_code == 0
+    assert "vramdoc" in json.loads(mcp_cfg.output)["mcpServers"]
 
 
 def test_cli_bare_and_bilingual_scan():
