@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>gpudoc trace — 显存时间线显微镜</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3;
+    --muted: #8b949e; --blue: #58a6ff; --green: #3fb950; --red: #f85149; --amber: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  .header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 22px; color: var(--blue); }
+  .btn { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 13px; }
+  .btn:hover { border-color: var(--blue); color: var(--blue); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .kpi .lbl { font-size: 12px; color: var(--muted); }
+  .kpi .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+  .ok { color: var(--green); } .err { color: var(--red); } .warn { color: var(--amber); }
+  .alert-oom { background: rgba(248,81,73,0.14); border: 1px solid var(--red); color: #ffdcd7; padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; }
+  .cmd-line { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 4px; }
+  canvas { width: 100%; height: 320px; display: block; border-radius: 6px; background: #0b0f14; }
+  .tooltip { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; font-family: ui-monospace, Consolas, monospace; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.hotspot-row { cursor: pointer; }
+  tr.hotspot-row:hover { background: rgba(88,166,255,0.08); }
+  .ctx-box { background: #0b0f14; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .ctx-path { color: var(--muted); margin-bottom: 6px; font-size: 11px; }
+  .ctx-line { padding: 2px 6px; white-space: pre-wrap; }
+  .ctx-line.target { background: rgba(248,81,73,0.18); border-left: 3px solid var(--red); }
+  .ln { color: var(--muted); margin-right: 8px; user-select: none; }
+  .muted { color: var(--muted); }
+  code { font-family: ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1>gpudoc trace — 显存时间线显微镜</h1>
+      <div class="cmd-line">执行命令: <code>C:\Users\Administrator\miniconda3\envs\prclip-repro\python.exe D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py</code></div>
+    </div>
+    <button class="btn" onclick="exportJson()">导出 JSON 数据</button>
+  </div>
+
+  <div class="alert-oom"><strong>检测到 OOM 崩溃:</strong> REPEATED_GRAPH_LEAK: CUDA out of memory. Tried to allocate 16.00 MiB. GPU 0 has a total capacity of 12.00 GiB of which 8.82 GiB is free. 2.16 GiB allowed; Of the allocated memory 2.13 GiB is allocated by PyTorch, and 13.84 MiB is reserved by PyTorch but unallocated.</div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">退出码</div><div class="val err">1</div></div>
+    <div class="kpi"><div class="lbl">总耗时</div><div class="val">2.36s</div></div>
+    <div class="kpi"><div class="lbl">峰值显存</div><div class="val">3101 / 12288 MiB</div></div>
+    <div class="kpi"><div class="lbl">WDDM 共享溢出</div><div class="val warn">78.0 MiB</div></div>
+    <div class="kpi"><div class="lbl">平均 GPU 利用率</div><div class="val">23.2%</div></div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; margin-bottom:10px;">显存占用与 GPU 利用率时间线（悬停查看逐点数据） — NVIDIA GeForce RTX 3060</div>
+    <canvas id="timeline" width="1140" height="320"></canvas>
+    <div id="hover-info" class="tooltip">Points: 8</div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; margin-bottom:10px;">Top-15 显存分配源码热点（点击行展开上下文）</div>
+    <table><thead><tr><th>文件与行号</th><th>函数</th><th>活跃显存</th><th>张量块数</th><th>触发语句</th></tr></thead><tbody><tr class="hotspot-row" onclick="toggleCtx(0)"><td title="D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:21">#1 leaky_oom_demo.py:21</td><td><code>train_with_leak()</code></td><td class="num">2136.12 MiB</td><td class="num">134</td><td><code>out = model(x)</code></td></tr><tr id="ctx-0" class="ctx-row" style="display:none;"><td colspan="5"><div class="ctx-box"><div class="ctx-path">D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:21</div><div class="ctx-line"><span class="ln">  20</span> <code>    for step in range(200):</code></div><div class="ctx-line target"><span class="ln">  21</span> <code>        out = model(x)</code></div><div class="ctx-line"><span class="ln">  22</span> <code>        loss = (out ** 2).mean()</code></div><div class="ctx-line"><span class="ln">  23</span> <code>        # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!</code></div><div class="ctx-line"><span class="ln">  24</span> <code>        loss_history.append(loss)</code></div></div></td></tr><tr class="hotspot-row" onclick="toggleCtx(1)"><td title="D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:16">#2 leaky_oom_demo.py:16</td><td><code>train_with_leak()</code></td><td class="num">32.02 MiB</td><td class="num">4</td><td><code>model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)</code></td></tr><tr id="ctx-1" class="ctx-row" style="display:none;"><td colspan="5"><div class="ctx-box"><div class="ctx-path">D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:16</div><div class="ctx-line"><span class="ln">  15</span> <code>    device = torch.device(&quot;cuda:0&quot;)</code></div><div class="ctx-line target"><span class="ln">  16</span> <code>    model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)</code></div><div class="ctx-line"><span class="ln">  17</span> <code>    x = torch.randn(2048, 2048, device=device)</code></div><div class="ctx-line"><span class="ln">  18</span> <code></code></div><div class="ctx-line"><span class="ln">  19</span> <code>    loss_history = []</code></div></div></td></tr><tr class="hotspot-row" onclick="toggleCtx(2)"><td title="D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:17">#3 leaky_oom_demo.py:17</td><td><code>train_with_leak()</code></td><td class="num">16.00 MiB</td><td class="num">1</td><td><code>x = torch.randn(2048, 2048, device=device)</code></td></tr><tr id="ctx-2" class="ctx-row" style="display:none;"><td colspan="5"><div class="ctx-box"><div class="ctx-path">D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:17</div><div class="ctx-line"><span class="ln">  16</span> <code>    model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)</code></div><div class="ctx-line target"><span class="ln">  17</span> <code>    x = torch.randn(2048, 2048, device=device)</code></div><div class="ctx-line"><span class="ln">  18</span> <code></code></div><div class="ctx-line"><span class="ln">  19</span> <code>    loss_history = []</code></div><div class="ctx-line"><span class="ln">  20</span> <code>    for step in range(200):</code></div></div></td></tr><tr class="hotspot-row" onclick="toggleCtx(3)"><td title="D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:22">#4 leaky_oom_demo.py:22</td><td><code>train_with_leak()</code></td><td class="num">0.02 MiB</td><td class="num">44</td><td><code>loss = (out ** 2).mean()</code></td></tr><tr id="ctx-3" class="ctx-row" style="display:none;"><td colspan="5"><div class="ctx-box"><div class="ctx-path">D:\Antigravity\gpudoc_lab\examples\leaky_oom_demo.py:22</div><div class="ctx-line"><span class="ln">  21</span> <code>        out = model(x)</code></div><div class="ctx-line target"><span class="ln">  22</span> <code>        loss = (out ** 2).mean()</code></div><div class="ctx-line"><span class="ln">  23</span> <code>        # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!</code></div><div class="ctx-line"><span class="ln">  24</span> <code>        loss_history.append(loss)</code></div><div class="ctx-line"><span class="ln">  25</span> <code>        if step % 5 == 0:</code></div></div></td></tr></tbody></table>
+  </div>
+</div>
+
+<script id="gpudoc-trace-data" type="application/json">{"command": ["C:\\Users\\Administrator\\miniconda3\\envs\\prclip-repro\\python.exe", "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py"], "exit_code": 1, "duration_s": 2.36, "gpu_name": "NVIDIA GeForce RTX 3060", "vram_total_mb": 12288.0, "peak_vram_mb": 3101.4, "max_shared_spill_mb": 78.0, "avg_gpu_util": 23.2, "points": [{"t_s": 0.403, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 9.0, "mem_util": 2.0, "temp_c": 32.0, "power_w": 138.7, "sm_clock_mhz": 1957}, {"t_s": 0.675, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 9.0, "mem_util": 2.0, "temp_c": 30.0, "power_w": 53.1, "sm_clock_mhz": 1957}, {"t_s": 0.956, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 9.0, "mem_util": 2.0, "temp_c": 30.0, "power_w": 52.0, "sm_clock_mhz": 1957}, {"t_s": 1.238, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 9.0, "mem_util": 2.0, "temp_c": 30.0, "power_w": 51.9, "sm_clock_mhz": 1957}, {"t_s": 1.518, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 8.0, "mem_util": 2.0, "temp_c": 30.0, "power_w": 51.9, "sm_clock_mhz": 1957}, {"t_s": 1.8, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 19.0, "mem_util": 3.0, "temp_c": 29.0, "power_w": 49.0, "sm_clock_mhz": 720}, {"t_s": 2.08, "vram_mb": 3101.4, "shared_spill_mb": 78.0, "gpu_util": 23.0, "mem_util": 6.0, "temp_c": 29.0, "power_w": 43.0, "sm_clock_mhz": 1777}, {"t_s": 2.36, "vram_mb": 928.7, "shared_spill_mb": 0.0, "gpu_util": 100.0, "mem_util": 42.0, "temp_c": 36.0, "power_w": 63.5, "sm_clock_mhz": 1837}], "snapshot_summary": {"oom_detected": true, "exception": "CUDA out of memory. Tried to allocate 16.00 MiB. GPU 0 has a total capacity of 12.00 GiB of which 8.82 GiB is free. 2.16 GiB allowed; Of the allocated memory 2.13 GiB is allocated by PyTorch, and 13.84 MiB is reserved by PyTorch but unallocated.", "root_cause": "REPEATED_GRAPH_LEAK", "total_active_mb": 2184.2, "total_reserved_mb": 2198.0, "culprits": [{"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 21, "function": "train_with_leak", "code": "out = model(x)", "context_lines": [{"line": 20, "text": "    for step in range(200):", "is_target": false}, {"line": 21, "text": "        out = model(x)", "is_target": true}, {"line": 22, "text": "        loss = (out ** 2).mean()", "is_target": false}, {"line": 23, "text": "        # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!", "is_target": false}, {"line": 24, "text": "        loss_history.append(loss)", "is_target": false}], "block_count": 134, "total_mb": 2136.12, "max_block_mb": 16.0}, {"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 16, "function": "train_with_leak", "code": "model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)", "context_lines": [{"line": 15, "text": "    device = torch.device(\"cuda:0\")", "is_target": false}, {"line": 16, "text": "    model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)", "is_target": true}, {"line": 17, "text": "    x = torch.randn(2048, 2048, device=device)", "is_target": false}, {"line": 18, "text": "", "is_target": false}, {"line": 19, "text": "    loss_history = []", "is_target": false}], "block_count": 4, "total_mb": 32.02, "max_block_mb": 16.0}, {"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 17, "function": "train_with_leak", "code": "x = torch.randn(2048, 2048, device=device)", "context_lines": [{"line": 16, "text": "    model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)", "is_target": false}, {"line": 17, "text": "    x = torch.randn(2048, 2048, device=device)", "is_target": true}, {"line": 18, "text": "", "is_target": false}, {"line": 19, "text": "    loss_history = []", "is_target": false}, {"line": 20, "text": "    for step in range(200):", "is_target": false}], "block_count": 1, "total_mb": 16.0, "max_block_mb": 16.0}, {"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 22, "function": "train_with_leak", "code": "loss = (out ** 2).mean()", "context_lines": [{"line": 21, "text": "        out = model(x)", "is_target": false}, {"line": 22, "text": "        loss = (out ** 2).mean()", "is_target": true}, {"line": 23, "text": "        # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!", "is_target": false}, {"line": 24, "text": "        loss_history.append(loss)", "is_target": false}, {"line": 25, "text": "        if step % 5 == 0:", "is_target": false}], "block_count": 44, "total_mb": 0.02, "max_block_mb": 0.0}], "peak_allocated_mb": 2185.2, "peak_reserved_mb": 2198.0}, "oom_report": {"oom_detected": true, "exception": "CUDA out of memory. Tried to allocate 16.00 MiB. GPU 0 has a total capacity of 12.00 GiB of which 8.82 GiB is free. 2.16 GiB allowed; Of the allocated memory 2.13 GiB is allocated by PyTorch, and 13.84 MiB is reserved by PyTorch but unallocated.", "root_cause": "REPEATED_GRAPH_LEAK", "total_active_mb": 2184.2, "total_reserved_mb": 2198.0, "culprits": [{"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 21, "function": "train_with_leak", "code": "out = model(x)", "context_lines": [{"line": 20, "text": "    for step in range(200):", "is_target": false}, {"line": 21, "text": "        out = model(x)", "is_target": true}, {"line": 22, "text": "        loss = (out ** 2).mean()", "is_target": false}, {"line": 23, "text": "        # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!", "is_target": false}, {"line": 24, "text": "        loss_history.append(loss)", "is_target": false}], "block_count": 134, "total_mb": 2136.12, "max_block_mb": 16.0}, {"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 16, "function": "train_with_leak", "code": "model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)", "context_lines": [{"line": 15, "text": "    device = torch.device(\"cuda:0\")", "is_target": false}, {"line": 16, "text": "    model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)", "is_target": true}, {"line": 17, "text": "    x = torch.randn(2048, 2048, device=device)", "is_target": false}, {"line": 18, "text": "", "is_target": false}, {"line": 19, "text": "    loss_history = []", "is_target": false}], "block_count": 4, "total_mb": 32.02, "max_block_mb": 16.0}, {"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 17, "function": "train_with_leak", "code": "x = torch.randn(2048, 2048, device=device)", "context_lines": [{"line": 16, "text": "    model = nn.Sequential(nn.Linear(2048, 2048), nn.GELU(), nn.Linear(2048, 2048)).to(device)", "is_target": false}, {"line": 17, "text": "    x = torch.randn(2048, 2048, device=device)", "is_target": true}, {"line": 18, "text": "", "is_target": false}, {"line": 19, "text": "    loss_history = []", "is_target": false}, {"line": 20, "text": "    for step in range(200):", "is_target": false}], "block_count": 1, "total_mb": 16.0, "max_block_mb": 16.0}, {"filename": "D:\\Antigravity\\gpudoc_lab\\examples\\leaky_oom_demo.py", "line": 22, "function": "train_with_leak", "code": "loss = (out ** 2).mean()", "context_lines": [{"line": 21, "text": "        out = model(x)", "is_target": false}, {"line": 22, "text": "        loss = (out ** 2).mean()", "is_target": true}, {"line": 23, "text": "        # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!", "is_target": false}, {"line": 24, "text": "        loss_history.append(loss)", "is_target": false}, {"line": 25, "text": "        if step % 5 == 0:", "is_target": false}], "block_count": 44, "total_mb": 0.02, "max_block_mb": 0.0}]}, "html_path": "D:\\Antigravity\\gpudoc_lab\\assets\\trace_demo.html"}</script>
+<script>
+const TRACE_DATA = JSON.parse(document.getElementById("gpudoc-trace-data").textContent);
+function toggleCtx(idx) {
+  const row = document.getElementById("ctx-" + idx);
+  if (row) row.style.display = row.style.display === "none" ? "table-row" : "none";
+}
+function exportJson() {
+  const blob = new Blob([JSON.stringify(TRACE_DATA, null, 2)], {type: "application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "gpudoc_trace.json";
+  a.click();
+}
+(function drawChart() {
+  const canvas = document.getElementById("timeline");
+  const info = document.getElementById("hover-info");
+  if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext("2d");
+  const pts = TRACE_DATA.points || [];
+  const W = canvas.width, H = canvas.height;
+  const pad = {l: 64, r: 54, t: 24, b: 32};
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+  function render(hoverIdx) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = "#21262d";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.t + (ph * i) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    }
+    if (pts.length === 0) {
+      ctx.fillStyle = "#8b949e"; ctx.font = "14px sans-serif";
+      ctx.fillText("No telemetry points recorded", pad.l + 20, pad.t + ph / 2);
+      return;
+    }
+    const maxT = Math.max(0.1, pts[pts.length - 1].t_s);
+    const maxVram = Math.max(TRACE_DATA.vram_total_mb || 100, TRACE_DATA.peak_vram_mb || 100, 100);
+    const xOf = (t) => pad.l + (t / maxT) * pw;
+    const yVram = (v) => pad.t + ph - Math.min(1, Math.max(0, v / maxVram)) * ph;
+    const yUtil = (u) => pad.t + ph - Math.min(1, Math.max(0, u / 100)) * ph;
+
+    // Axis labels
+    ctx.fillStyle = "#8b949e"; ctx.font = "11px monospace";
+    ctx.fillText(Math.round(maxVram) + " MiB", 6, pad.t + 10);
+    ctx.fillText("0 MiB", 6, pad.t + ph);
+    ctx.fillText("100%", W - pad.r + 8, pad.t + 10);
+    ctx.fillText("0%", W - pad.r + 8, pad.t + ph);
+
+    // VRAM area & line
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = xOf(p.t_s), y = yVram(p.vram_mb);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = "#58a6ff"; ctx.lineWidth = 2.4; ctx.stroke();
+
+    // Shared spill line
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = xOf(p.t_s), y = yVram(p.shared_spill_mb);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = "#d29922"; ctx.lineWidth = 1.6; ctx.stroke();
+
+    // GPU Util line
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = xOf(p.t_s), y = yUtil(p.gpu_util);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = "#3fb950"; ctx.lineWidth = 1.6; ctx.stroke();
+
+    // OOM marker
+    const oom = (TRACE_DATA.oom_report && TRACE_DATA.oom_report.oom_detected) || (TRACE_DATA.snapshot_summary && TRACE_DATA.snapshot_summary.oom_detected);
+    if (oom && pts.length > 0) {
+      const mx = xOf(pts[pts.length - 1].t_s);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "#f85149"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(mx, pad.t); ctx.lineTo(mx, pad.t + ph); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#f85149"; ctx.font = "bold 11px sans-serif";
+      ctx.fillText("OOM", Math.max(pad.l, mx - 28), pad.t + 14);
+    }
+
+    if (hoverIdx >= 0 && hoverIdx < pts.length) {
+      const p = pts[hoverIdx];
+      const hx = xOf(p.t_s);
+      ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+      info.textContent = `t=${p.t_s.toFixed(2)}s | VRAM=${p.vram_mb.toFixed(0)} MiB | Spill=${p.shared_spill_mb.toFixed(1)} MiB | Util=${p.gpu_util.toFixed(0)}% | Temp=${p.temp_c ?? "-"}C`;
+    }
+  }
+  render(-1);
+  canvas.addEventListener("mousemove", (ev) => {
+    if (pts.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const rx = ((ev.clientX - rect.left) / rect.width) * W;
+    const maxT = Math.max(0.1, pts[pts.length - 1].t_s);
+    const targetT = ((rx - pad.l) / pw) * maxT;
+    let best = 0, bestDist = Infinity;
+    pts.forEach((p, i) => {
+      const d = Math.abs(p.t_s - targetT);
+      if (d < bestDist) { bestDist = d; best = i; }
+    });
+    render(best);
+  });
+})();
+</script>
+</body>
+</html>

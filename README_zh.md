@@ -22,12 +22,13 @@
 ## 为什么选择 `gpudoc`？
 
 * **破解 Windows `nvidia-smi` 全是 `N/A`**：毫秒级读取 Windows 原生 PDH 计数器，曝光每个软件的独占显存与共享溢出，自动合并重复网页进程。
-* **零侵入 `OOM 验尸官` (`gpudoc run train.py`)**：不用改一行代码，崩溃瞬间抓取 PyTorch 显存分配快照，**精准指出泄漏/忘加 `torch.no_grad()` 的文件名、行号和上下文源码**。
-* **一键优雅清场 + 训完自动恢复 (`gpudoc boost train.py`)**：训前调用官方接口卸载空闲 Ollama 模型、暂停动态壁纸，任务结束或 `Ctrl+C` 后自动恢复壁纸播放。
-* **0 下载显存算命师 (`gpudoc can qwen2.5-7b`)**：只拉 ~2 KB `config.json` 或内置架构表，1 秒算出 FP16 / INT8 / Q4 / LoRA / QLoRA 能不能跑 + Q4 最大安全上下文长度。
-* **防 WDDM 隐形溢出的 PyTorch 调优 (`gpudoc fit`)**：自动拆解权重/梯度/优化器/激活/碎片，二分搜出安全 Batch 与 3 秒 TL;DR 结论，并支持导出暗黑极客风 SVG 战报卡片（`--export card.svg`）。
-* **多卡 Linux 服务器适配 (`scan --all --cmd` / `watch`)**：支持 `CUDA_VISIBLE_DEVICES` 映射、抓僵尸进程、实时揪出过热降频/DataLoader 饿死/宿主机抢 CPU 的元凶。
-* **原生零依赖 MCP Server (`gpudoc mcp`)**：一行接入 Cursor / Claude Code / Antigravity，让 AI 自己查真机显存和瓶颈。
+* **OOM 验尸官 + 自动外科手术 (`gpudoc run` / `gpudoc fix`)**：崩溃瞬间精准定位 `file.py:line`，`gpudoc fix --verify` 还能通过 AST 自动打补丁并在真机跑通“修复前 OOM vs 修复后稳跑”对比验证。
+* **单文件显存时间线显微镜 (`gpudoc trace`)**：零外链生成暗黑交互式 HTML（见 [`assets/trace_demo.html`](assets/trace_demo.html)），含双轴显存/利用率曲线、OOM 红线标记及可点击展开的 Top-15 分配源码热点。
+* **通宵训练防爆气囊 (`gpudoc shield`)**：自动注入 `expandable_segments:True`，显存告急或 WDDM 溢出时盘中紧急清场、温控预警、保留崩溃现场 JSON，并支持飞书 / 钉钉 / 企业微信 / Discord / Slack 推送。
+* **0 下载显存算命 + 一键最优启动 (`gpudoc can` / `gpudoc launch`)**：1 秒算清全参/LoRA/QLoRA/推理显存与最大安全上下文，自动生成 `ollama` / `llama-server`（含精确 `-ngl` 分层卸载）/ `vllm` 最优启动参数。
+* **零依赖多卡 Web 实时指挥舱 (`gpudoc serve`)**：浏览器打开即用的实时多卡看板与 REST API（支持 `--token` 鉴权与网页端一键清场）。
+* **一键优雅清场 + 训完自动恢复 (`gpudoc boost`)**：训前卸载空闲 Ollama 模型、暂停动态壁纸，任务结束或 `Ctrl+C` 后自动恢复壁纸播放。
+* **原生零依赖 MCP Server (`gpudoc mcp`)**：一行接入 Cursor / Claude Code / Antigravity，提供 7 个真机诊断与代码修复规划工具。
 
 ---
 
@@ -45,12 +46,17 @@ pip install -e ".[dev]" --no-build-isolation
 gpudoc --oneshot               # 瞬间显存体检（无需 torch，<0.8秒）
 gpudoc scan --all --cmd        # 多卡服务器扫描 + 僵尸识别 + 最干净显卡推荐
 gpudoc ui                      # 全屏交互式监控指挥舱（方向键+快捷键操作）
+gpudoc serve --port 8765       # 零依赖多卡 Web 实时指挥舱与 REST API
 gpudoc watch --duration 0      # 实时波形监测（0=持续直到 Ctrl+C）
 gpudoc doctor                  # 扫描 + 3 秒实时综合体检
 gpudoc clean --dry-run         # 预演优雅清理（Ollama + 动态壁纸）
 gpudoc boost train.py          # 自动清场 + 挂载验尸官 + 训完自动恢复壁纸
 gpudoc run train.py            # 零侵入运行并挂载 OOM 验尸官
+gpudoc fix train.py --verify   # AST 自动诊断修复 + 前后真机对比验证
+gpudoc trace train.py          # 生成离线交互式显存时间线与源码热点显微镜 HTML
+gpudoc shield train.py         # 通宵防爆气囊（盘中清场、温控、崩溃现场与 Webhook 告警）
 gpudoc can qwen2.5-7b          # 0 下载显存与最大上下文算命
+gpudoc launch qwen2.5-7b       # 一键算出 Ollama / llama-server / vLLM 最优参数（可 --exec）
 gpudoc bench --quick           # 实测 GEMM 算力、显存带宽、PCIe 锁页提速与拐点
 gpudoc fit --preset resnet50   # PyTorch 显存解剖与安全 Batch 自动寻优
 gpudoc mcp --print-config      # 输出 Cursor / Claude Code / Antigravity MCP 配置
@@ -84,7 +90,7 @@ OOM 显存验尸官 — 案发现场精准定位
 
 ## 给 AI Coding Agent 装上显卡外眼（`gpudoc mcp`）
 
-运行 `gpudoc mcp --print-config`，把输出的 JSON 粘贴进 Cursor、Claude Code 或 Antigravity 的 MCP 配置里，AI 就能直接调用 `gpudoc_scan`、`gpudoc_watch`、`gpudoc_can_i_run`、`gpudoc_bench` 和 `gpudoc_fit` 实现真机闭环调优。
+运行 `gpudoc mcp --print-config`，把输出的 JSON 粘贴进 Cursor、Claude Code 或 Antigravity 的 MCP 配置里，AI 就能直接调用 `gpudoc_scan`、`gpudoc_watch`、`gpudoc_can_i_run`、`gpudoc_bench`、`gpudoc_fit`、`gpudoc_fix_preview` 和 `gpudoc_launch_plan` 实现真机闭环调优。
 
 ## 开源协议
 

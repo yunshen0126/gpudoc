@@ -5,6 +5,7 @@ Activated strictly when ``GPUDOC_HOOK_ACTIVE=1``.
 
 from __future__ import annotations
 
+import atexit
 import builtins
 import json
 import linecache
@@ -15,6 +16,7 @@ from pathlib import Path
 _MIB = 1024.0 * 1024.0
 _HOOK_DIR = str(Path(__file__).resolve().parent)
 _RECORDER_ENABLED = False
+_CAPTURED_TRACE_DATA: dict | None = None
 
 
 def _chain_other_sitecustomize() -> None:
@@ -87,12 +89,14 @@ def _get_context_lines(filename: str, line: int) -> list[dict]:
     return rows
 
 
-def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
+def _analyze_snapshot_for_oom(snap: dict, exc_msg: str, top_n: int = 5) -> dict:
     buckets: dict[tuple[str, int, str], dict] = {}
     total_active_bytes = 0
+    total_reserved_bytes = 0
     largest_single_bytes = 0
 
     for seg in snap.get("segments", []):
+        total_reserved_bytes += int(seg.get("total_size", 0))
         for blk in seg.get("blocks", []):
             if blk.get("state") != "active_allocated":
                 continue
@@ -124,7 +128,7 @@ def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
                         entry["max_bytes"] = sz
 
     culprits = []
-    for (fn, ln, func), info in sorted(buckets.items(), key=lambda kv: -kv[1]["bytes"])[:5]:
+    for (fn, ln, func), info in sorted(buckets.items(), key=lambda kv: -kv[1]["bytes"])[:top_n]:
         code_line = linecache.getline(fn, ln).strip() if ln > 0 and fn != "<unknown>" else ""
         culprits.append(
             {
@@ -151,29 +155,73 @@ def _analyze_snapshot_for_oom(snap: dict, exc_msg: str) -> dict:
             root_cause = "SINGLE_HUGE_ALLOC"
 
     return {
-        "oom_detected": True,
-        "exception": _clean_oom_exception(exc_msg),
-        "root_cause": root_cause,
+        "oom_detected": bool(exc_msg),
+        "exception": _clean_oom_exception(exc_msg) if exc_msg else "",
+        "root_cause": root_cause if exc_msg else "NORMAL_EXIT",
         "total_active_mb": round(total_active_bytes / _MIB, 1),
+        "total_reserved_mb": round(total_reserved_bytes / _MIB, 1),
         "culprits": culprits,
     }
+
+
+def _dump_trace_snapshot() -> None:
+    trace_path = os.environ.get("GPUDOC_TRACE_PATH", "")
+    if not trace_path:
+        return
+    if _CAPTURED_TRACE_DATA is not None:
+        try:
+            with open(trace_path, "w", encoding="utf-8") as fh:
+                json.dump(_CAPTURED_TRACE_DATA, fh, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+        return
+
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is None:
+        return
+    try:
+        cuda_mod = getattr(torch_mod, "cuda", None)
+        if cuda_mod is None or not cuda_mod.is_available():
+            return
+        mem_mod = getattr(cuda_mod, "memory", None)
+        if mem_mod is None or not hasattr(mem_mod, "_snapshot"):
+            return
+        snap = mem_mod._snapshot()
+        data = _analyze_snapshot_for_oom(snap, "", top_n=15)
+        data["peak_allocated_mb"] = round(cuda_mod.max_memory_allocated() / _MIB, 1)
+        data["peak_reserved_mb"] = round(cuda_mod.max_memory_reserved() / _MIB, 1)
+        with open(trace_path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def _install_excepthook() -> None:
     prev_hook = sys.excepthook
 
     def _gpudoc_excepthook(exc_type, exc_val, exc_tb):
+        global _CAPTURED_TRACE_DATA
         msg = str(exc_val)
         is_oom = exc_type.__name__ == "OutOfMemoryError" or "out of memory" in msg.lower()
         if is_oom:
             report_path = os.environ.get("GPUDOC_REPORT_PATH", "")
+            trace_path = os.environ.get("GPUDOC_TRACE_PATH", "")
             torch_mod = sys.modules.get("torch")
-            if torch_mod is not None and report_path:
+            if torch_mod is not None and (report_path or trace_path):
                 try:
                     snap = torch_mod.cuda.memory._snapshot()
-                    report = _analyze_snapshot_for_oom(snap, msg)
-                    with open(report_path, "w", encoding="utf-8") as fh:
-                        json.dump(report, fh, indent=2, ensure_ascii=False)
+                    if trace_path:
+                        trace_rep = _analyze_snapshot_for_oom(snap, msg, top_n=15)
+                        try:
+                            trace_rep["peak_allocated_mb"] = round(torch_mod.cuda.max_memory_allocated() / _MIB, 1)
+                            trace_rep["peak_reserved_mb"] = round(torch_mod.cuda.max_memory_reserved() / _MIB, 1)
+                        except Exception:
+                            pass
+                        _CAPTURED_TRACE_DATA = trace_rep
+                    if report_path:
+                        report = _analyze_snapshot_for_oom(snap, msg, top_n=5)
+                        with open(report_path, "w", encoding="utf-8") as fh:
+                            json.dump(report, fh, indent=2, ensure_ascii=False)
                 except Exception as inner:
                     try:
                         with open(report_path, "w", encoding="utf-8") as fh:
@@ -235,5 +283,7 @@ def _patch_import_hook() -> None:
 if os.environ.get("GPUDOC_HOOK_ACTIVE") == "1":
     _chain_other_sitecustomize()
     _install_excepthook()
+    if os.environ.get("GPUDOC_TRACE_PATH"):
+        atexit.register(_dump_trace_snapshot)
     if not _enable_cuda_recorder():
         _patch_import_hook()

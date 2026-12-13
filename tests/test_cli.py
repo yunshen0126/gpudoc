@@ -16,10 +16,15 @@ def test_cli_help_and_version():
     assert "doctor" in res.output
     assert "bench" in res.output
     assert "fit" in res.output
+    assert "fix" in res.output
+    assert "trace" in res.output
+    assert "shield" in res.output
+    assert "launch" in res.output
+    assert "serve" in res.output
 
     ver = runner.invoke(main, ["version"])
     assert ver.exit_code == 0
-    assert "1.0.0" in ver.output
+    assert "2.0.0" in ver.output
 
 
 def test_cli_new_v03_commands():
@@ -35,6 +40,14 @@ def test_cli_new_v03_commands():
     mcp_cfg = runner.invoke(main, ["mcp", "--print-config"])
     assert mcp_cfg.exit_code == 0
     assert "gpudoc" in json.loads(mcp_cfg.output)["mcpServers"]
+
+    lnch = runner.invoke(main, ["launch", "qwen2.5-7b", "--vram-gb", "12", "--offline", "--json"])
+    assert lnch.exit_code == 0
+    assert json.loads(lnch.output)["selected_engine"] == "ollama"
+
+    fx = runner.invoke(main, ["fix", "D:/Antigravity/gpudoc_lab/examples/leaky_oom_demo.py", "--json"])
+    assert fx.exit_code == 0
+    assert len(json.loads(fx.output)["fixes"]) >= 1
 
 
 def test_cli_bare_and_bilingual_scan():

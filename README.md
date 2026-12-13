@@ -25,11 +25,14 @@ Stop guessing PyTorch batch sizes, hunting invisible Windows `nvidia-smi` `N/A` 
 | :--- | :---: | :---: | :---: |
 | Windows per-process VRAM (no `N/A`) | ❌ | Partial | ✅ Native PDH Dedicated & Shared |
 | Silent Windows WDDM RAM-spill guard | ❌ | ❌ | ✅ Blocks sluggish system-RAM overflow |
-| Zero-invasion **OOM line-number coroner** | ❌ | ❌ | ✅ Pinpoints `file.py:line` + source |
+| Zero-invasion **OOM line-number coroner & AST auto-fixer** | ❌ | ❌ | ✅ Pinpoints & patches `file.py:line` (`run` / `fix`) |
+| Interactive offline VRAM timeline microscope (`trace`) | ❌ | ❌ | ✅ Single-file HTML5 `<canvas>` + Top-15 hotspots |
+| Overnight anti-OOM airbag & webhook alerts (`shield`) | ❌ | ❌ | ✅ Mid-run reclaim + Feishu/DingTalk/Discord/Slack |
 | Graceful VRAM cleaner (`Ollama` + `Wallpaper`) | ❌ | ❌ | ✅ Pauses & auto-restores on exit |
-| Zero-download LLM VRAM estimator (`can`) | ❌ | ❌ | ✅ Uses ~2 KB `config.json` |
+| Zero-download LLM estimator & launcher (`can` / `launch`) | ❌ | ❌ | ✅ Auto-tunes Ollama / llama-server / vLLM |
+| Zero-dependency multi-GPU Web Cockpit (`serve`) | ❌ | ❌ | ✅ Live dashboard + REST API + `--token` auth |
 | PyTorch VRAM anatomy & batch auto-tuner (`fit`) | ❌ | ❌ | ✅ FP32 / AMP / GradCkpt + TL;DR |
-| Native stdio **MCP Server** for AI Agents | ❌ | ❌ | ✅ Cursor / Claude Code / Antigravity |
+| Native stdio **MCP Server** for AI Agents | ❌ | ❌ | ✅ 7 tools for Cursor / Claude Code / Antigravity |
 | Full bilingual UI (`English` / `中文`) | ❌ | ❌ | ✅ Auto-detects OS locale |
 
 ---
@@ -48,12 +51,17 @@ Run `gpudoc` in any terminal to launch the **Agent-style interactive console** (
 gpudoc --oneshot               # Instant grouped VRAM scan (no torch needed, <0.8s)
 gpudoc scan --all --cmd        # Multi-GPU Linux server scan + zombie detection + cleanest GPU
 gpudoc ui                      # Full-screen interactive GPU cockpit TUI
+gpudoc serve --port 8765       # Zero-dependency live multi-GPU Web Cockpit + REST API
 gpudoc watch --duration 0      # Live animated bottleneck/leak/throttle monitor
 gpudoc doctor                  # Scan + 3s live GPU telemetry checkup
 gpudoc clean --dry-run         # Preview safe Ollama unload & Wallpaper Engine pause
 gpudoc boost train.py          # Clear VRAM, watch/coroner run, restore wallpaper on exit
 gpudoc run train.py            # Zero-invasion OOM Post-Mortem coroner
+gpudoc fix train.py --verify   # AST auto-surgeon with diff & Before/After GPU verification
+gpudoc trace train.py          # Export offline interactive HTML VRAM timeline & hotspot microscope
+gpudoc shield train.py         # Overnight anti-OOM airbag + crash dump + webhook notifications
 gpudoc can qwen2.5-7b          # 0-download feasibility & max safe Q4 context length
+gpudoc launch qwen2.5-7b       # Auto-tune Ollama / llama-server / vLLM flags (+ --exec)
 gpudoc bench --quick           # Empirical GEMM TFLOPS, VRAM BW, PCIe H2D & Ridge Points
 gpudoc fit --preset resnet50   # PyTorch VRAM breakdown & safe batch auto-tuner
 gpudoc mcp --print-config      # Print MCP config for Cursor / Claude Code / Antigravity
@@ -85,8 +93,11 @@ Also catches validation loops missing `with torch.no_grad():` (`examples/missing
 ### 3. PyTorch Batch & Speed Auto-Tuner (`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`)
 ![Fit ResNet50](assets/fit_resnet50.svg)
 
-### 4. Give Your AI Coding Agent GPU Vision (`gpudoc mcp`)
-Run `gpudoc mcp --print-config` and paste the JSON into Cursor, Claude Code, or Antigravity to expose `gpudoc_scan`, `gpudoc_watch`, `gpudoc_can_i_run`, `gpudoc_bench`, and `gpudoc_fit` directly to your AI assistant.
+### 4. Interactive VRAM Microscope (`gpudoc trace examples/leaky_oom_demo.py --out assets/trace_demo.html`)
+Exports a standalone dark HTML timeline ([`assets/trace_demo.html`](assets/trace_demo.html)) with VRAM/GPU utilization plots, OOM crash markers, and clickable Top-15 allocation hotspots.
+
+### 5. Give Your AI Coding Agent GPU Vision (`gpudoc mcp`)
+Run `gpudoc mcp --print-config` and paste the JSON into Cursor, Claude Code, or Antigravity to expose `gpudoc_scan`, `gpudoc_watch`, `gpudoc_can_i_run`, `gpudoc_bench`, `gpudoc_fit`, `gpudoc_fix_preview`, and `gpudoc_launch_plan` directly to your AI assistant.
 
 ---
 

@@ -16,8 +16,12 @@ if TYPE_CHECKING:
     from gpudoc.benchmark import HardwareBenchmark
     from gpudoc.booster import CleanReport
     from gpudoc.estimator import CanIRunReport
+    from gpudoc.fixer import FixReport
+    from gpudoc.launcher import LaunchPlanReport
     from gpudoc.profiler import DiagnosisReport, Prescription
     from gpudoc.runner import RunReport
+    from gpudoc.shield import ShieldReport
+    from gpudoc.tracer import TraceReport
 
 _CATEGORY_STYLE = {
     "reclaimable_high": ("tag_reclaimable_high", "bold red"),
@@ -752,3 +756,122 @@ def render_run_report(report: "RunReport", console: Console, lang: str = "zh") -
 
         lines.append(f"\n[bold green]{t('watch_fix_label', lang)}[/]{fix_txt}")
         console.print(Panel("\n".join(lines), title=t("oom_title", lang), border_style="red"))
+
+
+def render_fix_report(report: "FixReport", console: Console, lang: str = "zh") -> None:
+    """Render `gpudoc fix` AST surgical report, unified diff, and live verification."""
+    if report.output_path:
+        mode = t("fix_mode_output", lang, output=report.output_path)
+    elif report.applied:
+        mode = t("fix_mode_applied", lang, backup=report.backup_path or "-")
+    else:
+        mode = t("fix_mode_dry", lang)
+
+    summary = t("fix_summary", lang, path=report.target_path, count=len(report.fixes), mode=mode)
+    border = "green" if (report.applied or report.output_path or not report.fixes) else "yellow"
+    console.print(Panel(summary, title=t("fix_title", lang), border_style=border))
+
+    if not report.fixes:
+        console.print(f"[green]{t('fix_no_issues', lang)}[/]")
+        return
+
+    table = Table(show_header=True, header_style="bold cyan")
+    table.add_column(t("fix_col_line", lang), justify="right", width=6)
+    table.add_column(t("fix_col_rule", lang), width=26)
+    table.add_column(t("fix_col_before", lang), width=30)
+    table.add_column(t("fix_col_after", lang), width=36)
+    for fx in report.fixes:
+        table.add_row(str(fx.line_no), f"[yellow]{fx.rule_id}[/]", f"[red]{fx.before}[/]", f"[green]{fx.after}[/]")
+    console.print(table)
+
+    if report.diff_text:
+        diff_lines = []
+        for ln in report.diff_text.splitlines():
+            if ln.startswith("+") and not ln.startswith("+++"):
+                diff_lines.append(f"[green]{ln}[/]")
+            elif ln.startswith("-") and not ln.startswith("---"):
+                diff_lines.append(f"[red]{ln}[/]")
+            else:
+                diff_lines.append(f"[dim]{ln}[/]")
+        console.print(Panel("\n".join(diff_lines), title=t("fix_diff_hdr", lang), border_style="blue"))
+
+    if report.verification:
+        v = report.verification
+        b_st = t("fix_verify_oom", lang) if v.before_oom else t("fix_verify_ok", lang)
+        a_st = t("fix_verify_oom", lang) if v.after_oom else t("fix_verify_ok", lang)
+        lines = [
+            t("fix_verify_before", lang, code=v.before_exit_code, status=b_st, peak=v.before_peak_mb, dur=v.before_duration_s),
+            t("fix_verify_after", lang, code=v.after_exit_code, status=a_st, peak=v.after_peak_mb, dur=v.after_duration_s),
+            f"[bold green]{t('fix_verify_pass', lang)}[/]" if v.improved else f"[dim]{t('fix_verify_unchanged', lang)}[/]",
+        ]
+        console.print(Panel("\n".join(lines), title=t("fix_verify_hdr", lang), border_style="green" if v.improved else "yellow"))
+    elif not report.applied and not report.output_path:
+        console.print(f"[dim]{t('fix_hint_apply', lang)}[/]")
+
+
+def render_trace_report(report: "TraceReport", console: Console, lang: str = "zh") -> None:
+    """Render `gpudoc trace` summary + HTML microscope link."""
+    summary = t(
+        "trace_summary",
+        lang,
+        cmd=" ".join(report.command),
+        code=report.exit_code,
+        samples=len(report.points),
+        peak=report.peak_vram_mb,
+    )
+    console.print(Panel(summary, title=t("trace_title", lang), border_style="cyan" if report.exit_code == 0 else "red"))
+    if report.html_path:
+        console.print(f"[bold green]{t('trace_saved', lang, path=report.html_path)}[/]")
+
+
+def render_shield_report(report: "ShieldReport", console: Console, lang: str = "zh") -> None:
+    """Render `gpudoc shield` overnight airbag summary & interventions."""
+    summary = t(
+        "shield_summary",
+        lang,
+        cmd=" ".join(report.command),
+        code=report.exit_code,
+        dur=report.duration_s,
+        peak=report.peak_vram_mb,
+        interventions=report.interventions,
+    )
+    console.print(Panel(summary, title=t("shield_title", lang), border_style="green" if report.exit_code == 0 else "red"))
+    if report.events:
+        lines = [f"[dim]{e.t_s:6.1f}s[/]  [yellow][{e.kind}][/]  {e.message}" for e in report.events]
+        console.print(Panel("\n".join(lines), title=t("shield_events_hdr", lang), border_style="yellow"))
+    else:
+        console.print(f"[dim]{t('shield_no_events', lang)}[/]")
+    if report.dump_path:
+        console.print(f"[yellow]{t('shield_dump_saved', lang, path=report.dump_path)}[/]")
+    if report.webhook_status:
+        console.print(f"[cyan]{t('shield_webhook_sent', lang, status=report.webhook_status)}[/]")
+
+
+def render_launch_plan(report: "LaunchPlanReport", console: Console, lang: str = "zh") -> None:
+    """Render `gpudoc launch` multi-engine optimal command matrix."""
+    summary = t(
+        "launch_summary",
+        lang,
+        model=report.model_name,
+        params=report.params_b,
+        engine=report.selected_engine,
+        usable=report.usable_vram_gb,
+        total=report.total_vram_gb,
+    )
+    console.print(Panel(summary, title=t("launch_title", lang), border_style="cyan"))
+
+    table = Table(show_header=True, header_style="bold cyan")
+    table.add_column(t("launch_col_engine", lang), width=15)
+    table.add_column(t("launch_col_quant", lang), width=11)
+    table.add_column(t("launch_col_ctx", lang), justify="right", width=9)
+    table.add_column(t("launch_col_offload", lang), width=16)
+    table.add_column(t("launch_col_cmd", lang), width=56)
+
+    for p in report.plans:
+        mark = "* " if p.engine == report.selected_engine else "  "
+        style = "bold green" if p.engine == report.selected_engine else ""
+        offload_s = f"{p.offload_pct:.0f}% ({p.gpu_layers})"
+        env_prefix = " ".join(f"{k}={v}" for k, v in p.env_vars.items())
+        full_cmd = f"{env_prefix} {p.command_str}".strip()
+        table.add_row(f"[{style}]{mark}{p.engine}[/]" if style else f"{mark}{p.engine}", p.quant, str(p.context_len), offload_s, full_cmd)
+    console.print(table)

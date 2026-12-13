@@ -16,7 +16,15 @@ def test_mcp_jsonrpc_initialize_list_and_call():
 
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = {tool["name"] for tool in list_resp["result"]["tools"]}
-    assert {"gpudoc_scan", "gpudoc_watch", "gpudoc_can_i_run", "gpudoc_bench", "gpudoc_fit"} <= names
+    assert {
+        "gpudoc_scan",
+        "gpudoc_watch",
+        "gpudoc_can_i_run",
+        "gpudoc_bench",
+        "gpudoc_fit",
+        "gpudoc_fix_preview",
+        "gpudoc_launch_plan",
+    } <= names
 
     call_resp = handle_jsonrpc_message(
         {
@@ -49,4 +57,27 @@ def test_mcp_stdio_subprocess_roundtrip():
     lines = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
     assert len(lines) == 2
     assert lines[0]["id"] == 1
-    assert len(lines[1]["result"]["tools"]) == 5
+    assert len(lines[1]["result"]["tools"]) == 7
+
+    fix_resp = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "gpudoc_fix_preview", "arguments": {"script_path": "D:/Antigravity/gpudoc_lab/examples/leaky_oom_demo.py"}},
+        }
+    )
+    assert fix_resp["result"]["isError"] is False
+    fix_payload = json.loads(fix_resp["result"]["content"][0]["text"])
+    assert len(fix_payload["fixes"]) >= 1
+
+    launch_resp = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "gpudoc_launch_plan", "arguments": {"model": "qwen2.5-7b", "vram_gb": 12.0, "offline": True}},
+        }
+    )
+    assert launch_resp["result"]["isError"] is False
+    assert json.loads(launch_resp["result"]["content"][0]["text"])["selected_engine"] == "ollama"

@@ -18,9 +18,13 @@ from gpudoc.render import (
     render_can_i_run,
     render_clean,
     render_diagnosis,
+    render_fix_report,
+    render_launch_plan,
     render_run_report,
     render_scan,
     render_scan_all,
+    render_shield_report,
+    render_trace_report,
     render_watch,
 )
 from gpudoc.scanner import scan_all_gpus, scan_gpu
@@ -68,6 +72,11 @@ def parse_shell_input(raw: str) -> tuple[str, list[str]]:
             "fit": "fit",
             "run": "run",
             "boost": "boost",
+            "fix": "fix",
+            "trace": "trace",
+            "shield": "shield",
+            "launch": "launch",
+            "serve": "serve",
             "clean": "clean",
             "bench": "bench",
             "mcp": "mcp",
@@ -266,6 +275,55 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
 
                 r_rep = run_monitored(args, device_index=device_index, boost=(intent == "boost"))
                 render_run_report(r_rep, console, lang=cur_lang)
+            elif intent == "fix":
+                if not args:
+                    console.print("[yellow]Usage: /fix <script.py> [--apply] [--verify][/]")
+                    continue
+                from gpudoc.fixer import fix_script
+
+                fx_rep = fix_script(
+                    args[0],
+                    apply=("--apply" in args),
+                    verify=("--verify" in args),
+                    device_index=device_index,
+                    lang=cur_lang,
+                )
+                render_fix_report(fx_rep, console, lang=cur_lang)
+            elif intent == "trace":
+                if not args:
+                    console.print("[yellow]Usage: /trace <script.py> [args...][/]")
+                    continue
+                from gpudoc.tracer import run_trace
+
+                tr_rep = run_trace(args, device_index=device_index, lang=cur_lang)
+                render_trace_report(tr_rep, console, lang=cur_lang)
+            elif intent == "shield":
+                if not args:
+                    console.print("[yellow]Usage: /shield <script.py> [args...][/]")
+                    continue
+                from gpudoc.shield import run_shielded
+
+                sh_rep = run_shielded(args, device_index=device_index, lang=cur_lang)
+                render_shield_report(sh_rep, console, lang=cur_lang)
+            elif intent == "launch":
+                if not args:
+                    console.print("[yellow]Usage: /launch <model_name> (e.g. /launch qwen2.5-7b)[/]")
+                    continue
+                from gpudoc.launcher import build_launch_plan
+
+                lp_rep = build_launch_plan(
+                    args[0],
+                    device_index=device_index,
+                    boost=("--boost" in args),
+                    allow_network=("--offline" not in args),
+                    lang=cur_lang,
+                )
+                render_launch_plan(lp_rep, console, lang=cur_lang)
+            elif intent == "serve":
+                console.print(f"[bold cyan]{t('serve_banner', cur_lang, host='127.0.0.1', port=8765)}[/]")
+                from gpudoc.server import serve_dashboard
+
+                serve_dashboard(lang=cur_lang)
             elif intent == "mcp":
                 import json
                 from gpudoc.mcp_server import get_mcp_client_config

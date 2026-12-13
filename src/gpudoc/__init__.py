@@ -19,7 +19,7 @@ from gpudoc.scanner import (
 )
 from gpudoc.watcher import HostContender, SlowdownFinding, WatchReport, WatchSample, watch_gpu
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 _LAZY_BENCH = {"HardwareBenchmark", "PrecisionBench", "run_benchmark"}
 _LAZY_PROF = {
@@ -34,6 +34,11 @@ _LAZY_PROF = {
 }
 _LAZY_EXPORT = {"export_bench_svg", "export_can_i_run_svg", "export_fit_svg"}
 _LAZY_RUN = {"RunReport", "run_monitored"}
+_LAZY_FIX = {"CodeFix", "FixReport", "FixVerification", "analyze_and_patch_source", "fix_script"}
+_LAZY_TRACE = {"TracePoint", "TraceReport", "render_trace_html", "run_trace"}
+_LAZY_SHIELD = {"ShieldEvent", "ShieldReport", "run_shielded", "send_webhook_notification"}
+_LAZY_LAUNCH = {"EngineLaunchPlan", "LaunchPlanReport", "build_launch_plan", "execute_launch_plan"}
+_LAZY_SERVE = {"create_server", "serve_dashboard"}
 
 
 def __getattr__(name: str) -> Any:
@@ -53,6 +58,26 @@ def __getattr__(name: str) -> Any:
         from gpudoc import runner
 
         return getattr(runner, name)
+    if name in _LAZY_FIX:
+        from gpudoc import fixer
+
+        return getattr(fixer, name)
+    if name in _LAZY_TRACE:
+        from gpudoc import tracer
+
+        return getattr(tracer, name)
+    if name in _LAZY_SHIELD:
+        from gpudoc import shield
+
+        return getattr(shield, name)
+    if name in _LAZY_LAUNCH:
+        from gpudoc import launcher
+
+        return getattr(launcher, name)
+    if name in _LAZY_SERVE:
+        from gpudoc import server
+
+        return getattr(server, name)
     raise AttributeError(f"module 'gpudoc' has no attribute {name!r}")
 
 
@@ -96,4 +121,24 @@ __all__ = [
     "scan_all_gpus",
     "scan_gpu",
     "watch_gpu",
+    # v2.0.0
+    "CodeFix",
+    "EngineLaunchPlan",
+    "FixReport",
+    "FixVerification",
+    "LaunchPlanReport",
+    "ShieldEvent",
+    "ShieldReport",
+    "TracePoint",
+    "TraceReport",
+    "analyze_and_patch_source",
+    "build_launch_plan",
+    "create_server",
+    "execute_launch_plan",
+    "fix_script",
+    "render_trace_html",
+    "run_shielded",
+    "run_trace",
+    "send_webhook_notification",
+    "serve_dashboard",
 ]

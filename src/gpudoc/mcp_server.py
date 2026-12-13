@@ -78,6 +78,32 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "gpudoc_fix_preview",
+        "description": "Safely analyze a PyTorch Python script via AST without modifying files, returning detected OOM/performance bugs and unified diff.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "script_path": {"type": "string", "description": "Path to target Python script."},
+                "apply": {"type": "boolean", "default": False, "description": "Set true to apply patch in-place with .bak backup."},
+            },
+            "required": ["script_path"],
+        },
+    },
+    {
+        "name": "gpudoc_launch_plan",
+        "description": "Compute optimal quantization, context window, and GPU layer offload commands for Ollama, llama-server, and vLLM.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model": {"type": "string", "description": "Model name or HuggingFace repo ID."},
+                "engine": {"type": "string", "default": "auto", "description": "auto, ollama, llama-server, or vllm."},
+                "vram_gb": {"type": ["number", "null"], "default": None},
+                "offline": {"type": "boolean", "default": False},
+            },
+            "required": ["model"],
+        },
+    },
 ]
 
 
@@ -139,6 +165,29 @@ def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             device_index=int(args.get("device", 0)),
             target_effective_batch=int(args.get("target_batch", 32)),
             max_batch_size=int(args.get("max_batch", 64)),
+        )
+        return rep.to_dict()
+
+    if name == "gpudoc_fix_preview":
+        from dataclasses import asdict
+        from gpudoc.fixer import fix_script
+
+        rep = fix_script(
+            script_path=str(args["script_path"]),
+            apply=bool(args.get("apply", False)),
+            verify=False,
+        )
+        return asdict(rep)
+
+    if name == "gpudoc_launch_plan":
+        from gpudoc.launcher import build_launch_plan
+
+        vram_val = args.get("vram_gb")
+        rep = build_launch_plan(
+            model_query=str(args["model"]),
+            engine=str(args.get("engine", "auto")),
+            vram_gb=float(vram_val) if vram_val is not None else None,
+            allow_network=not bool(args.get("offline", False)),
         )
         return rep.to_dict()
 

@@ -18,9 +18,13 @@ from gpudoc.render import (
     render_can_i_run,
     render_clean,
     render_diagnosis,
+    render_fix_report,
+    render_launch_plan,
     render_run_report,
     render_scan,
     render_scan_all,
+    render_shield_report,
+    render_trace_report,
     render_watch,
 )
 from gpudoc.scanner import get_gpu_info, scan_all_gpus, scan_gpu
@@ -628,6 +632,203 @@ def ui(ctx: click.Context, device: int, lang: str, once: bool) -> None:
     from gpudoc.tui import run_tui
 
     run_tui(device_index=device, lang=resolved_lang, once=once)
+
+
+@main.command()
+@click.argument("script", type=click.Path(exists=True, dir_okay=False))
+@click.option("--apply", "apply_patch", is_flag=True, help="Apply fix in-place (saves .bak backup).")
+@click.option("--output", "-o", default=None, type=click.Path(dir_okay=False), help="Write patched script to another path.")
+@click.option("--verify", is_flag=True, help="Run Before vs After live verification on GPU.")
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index for verification.")
+@click.option("--lang", default="auto", type=click.Choice(["auto", "zh", "en"], case_sensitive=False), help="UI language.")
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.pass_context
+def fix(
+    ctx: click.Context,
+    script: str,
+    apply_patch: bool,
+    output: Optional[str],
+    verify: bool,
+    device: int,
+    lang: str,
+    as_json: bool,
+) -> None:
+    """Auto-diagnose & patch PyTorch OOM/perf anti-patterns in a Python script."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    from dataclasses import asdict
+    from gpudoc.fixer import fix_script
+
+    rep = fix_script(
+        script_path=script,
+        apply=apply_patch,
+        output_path=output,
+        verify=verify,
+        device_index=device,
+        lang=resolved_lang,
+    )
+    if as_json:
+        payload = asdict(rep)
+        click.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        render_fix_report(rep, make_console(), lang=resolved_lang)
+
+
+@main.command(context_settings={"ignore_unknown_options": True})
+@click.option("--out", default="gpudoc_trace.html", show_default=True, help="Output self-contained HTML trace path.")
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--interval", default=0.25, show_default=True, type=float, help="Telemetry sampling interval (seconds).")
+@click.option("--boost", "use_boost", is_flag=True, help="Clear background VRAM before tracing.")
+@click.option("--lang", default="auto", type=click.Choice(["auto", "zh", "en"], case_sensitive=False), help="UI language.")
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.argument("command", nargs=-1, required=True)
+@click.pass_context
+def trace(
+    ctx: click.Context,
+    out: str,
+    device: int,
+    interval: float,
+    use_boost: bool,
+    lang: str,
+    as_json: bool,
+    command: tuple[str, ...],
+) -> None:
+    """Record VRAM/GPU timeline + source allocation hotspots into an offline interactive HTML report."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    from gpudoc.tracer import run_trace
+
+    rep = run_trace(
+        list(command),
+        out_html=out,
+        device_index=device,
+        interval_s=interval,
+        lang=resolved_lang,
+        boost=use_boost,
+    )
+    if as_json:
+        click.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        render_trace_report(rep, make_console(), lang=resolved_lang)
+    ctx.exit(rep.exit_code)
+
+
+@main.command(context_settings={"ignore_unknown_options": True})
+@click.option("--panic-mb", default=512.0, show_default=True, type=float, help="Trigger emergency cleanup below this free VRAM MiB.")
+@click.option("--warn-temp", default=84.0, show_default=True, type=float, help="Emit thermal warning above this GPU temp (C).")
+@click.option("--webhook", default=None, help="Feishu/DingTalk/WeCom/Discord/Slack webhook URL for alerts.")
+@click.option("--dump-dir", default=None, help="Directory for crash dump JSON files.")
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--interval", default=1.0, show_default=True, type=float, help="Shield polling interval (seconds).")
+@click.option("--lang", default="auto", type=click.Choice(["auto", "zh", "en"], case_sensitive=False), help="UI language.")
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.argument("command", nargs=-1, required=True)
+@click.pass_context
+def shield(
+    ctx: click.Context,
+    panic_mb: float,
+    warn_temp: float,
+    webhook: Optional[str],
+    dump_dir: Optional[str],
+    device: int,
+    interval: float,
+    lang: str,
+    as_json: bool,
+    command: tuple[str, ...],
+) -> None:
+    """Overnight training anti-OOM airbag with auto-reclaim, crash dump, and webhook notifications."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    from gpudoc.shield import run_shielded
+
+    rep = run_shielded(
+        list(command),
+        panic_mb=panic_mb,
+        warn_temp_c=warn_temp,
+        webhook_url=webhook,
+        dump_dir=dump_dir,
+        device_index=device,
+        poll_interval_s=interval,
+        lang=resolved_lang,
+    )
+    if as_json:
+        click.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        render_shield_report(rep, make_console(), lang=resolved_lang)
+    ctx.exit(rep.exit_code)
+
+
+@main.command()
+@click.argument("model")
+@click.option(
+    "--engine",
+    default="auto",
+    show_default=True,
+    type=click.Choice(["auto", "ollama", "llama-server", "vllm"], case_sensitive=False),
+    help="Target inference engine.",
+)
+@click.option("--vram-gb", default=None, type=float, help="Simulate specific GPU VRAM budget in GB.")
+@click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
+@click.option("--ctx", "ctx_override", default=None, type=int, help="Override target context length.")
+@click.option("--boost", "use_boost", is_flag=True, help="Reclaim background VRAM before computing/launching.")
+@click.option("--exec", "do_exec", is_flag=True, help="Execute the recommended launch command immediately.")
+@click.option("--offline", is_flag=True, help="Use built-in model presets only (skip HuggingFace lookup).")
+@click.option("--lang", default="auto", type=click.Choice(["auto", "zh", "en"], case_sensitive=False), help="UI language.")
+@click.option("--json", "as_json", is_flag=True, help="Emit raw JSON report.")
+@click.pass_context
+def launch(
+    ctx: click.Context,
+    model: str,
+    engine: str,
+    vram_gb: Optional[float],
+    device: int,
+    ctx_override: Optional[int],
+    use_boost: bool,
+    do_exec: bool,
+    offline: bool,
+    lang: str,
+    as_json: bool,
+) -> None:
+    """Compute optimal quant/ctx/layer-offload flags for Ollama, llama-server, or vLLM (and optionally --exec)."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    console = make_console()
+    from gpudoc.launcher import build_launch_plan, execute_launch_plan
+
+    rep = build_launch_plan(
+        model_query=model,
+        engine=engine,
+        vram_gb=vram_gb,
+        device_index=device,
+        boost=use_boost,
+        allow_network=not offline,
+        ctx_override=ctx_override,
+        lang=resolved_lang,
+    )
+    if do_exec and rep.primary_plan is not None:
+        if not as_json:
+            render_launch_plan(rep, console, lang=resolved_lang)
+            console.print(f"[cyan]{t('launch_executing', resolved_lang, cmd=rep.primary_plan.command_str)}[/]")
+        code = execute_launch_plan(rep)
+        if as_json:
+            click.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False))
+        ctx.exit(code)
+    elif as_json:
+        click.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        render_launch_plan(rep, console, lang=resolved_lang)
+
+
+@main.command()
+@click.option("--host", default="127.0.0.1", show_default=True, help="Bind host address.")
+@click.option("--port", default=8765, show_default=True, type=int, help="Bind TCP port.")
+@click.option("--token", default=None, help="Optional bearer/query token for /api/* routes.")
+@click.option("--lang", default="auto", type=click.Choice(["auto", "zh", "en"], case_sensitive=False), help="UI language.")
+@click.pass_context
+def serve(ctx: click.Context, host: str, port: int, token: Optional[str], lang: str) -> None:
+    """Start zero-dependency live multi-GPU Web Cockpit & JSON telemetry server."""
+    resolved_lang = _resolve_lang(ctx, lang)
+    console = make_console()
+    console.print(f"[bold cyan]{t('serve_banner', resolved_lang, host=host, port=port)}[/]")
+    from gpudoc.server import serve_dashboard
+
+    serve_dashboard(host=host, port=port, token=token, lang=resolved_lang)
 
 
 if __name__ == "__main__":

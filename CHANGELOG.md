@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.0.0 — 2026-12-13
+- **Automated OOM Code Surgeon (`gpudoc fix`)**:
+  - AST-based static diagnosis & surgical patching (`DETACH_LOSS_APPEND`, `ADD_NO_GRAD_EVAL`, `ZERO_GRAD_SET_TO_NONE`, `DATALOADER_PIN_MEMORY`) preserving user comments and formatting.
+  - Supports unified diff preview, `--apply` with automatic `.bak` backup, `--output`, and live `--verify` Before-vs-After GPU verification.
+- **Interactive VRAM Timeline Microscope (`gpudoc trace`)**:
+  - Generates self-contained, zero-CDN dark HTML5 `<canvas>` reports (`gpudoc_trace.html`) with dual-axis VRAM/Shared-spill/Util charts, OOM crash markers, clickable Top-15 allocation hotspots, and embedded JSON export.
+- **Overnight Anti-OOM Airbag & Alerts (`gpudoc shield`)**:
+  - Automatically configures `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`, triggers mid-run emergency VRAM reclaim on low headroom or WDDM spill, monitors thermal thresholds, writes crash dump JSONs, and sends alerts to Feishu/Lark, DingTalk, WeCom, Discord, Slack, or generic webhooks.
+- **One-Click Optimal LLM Launcher (`gpudoc launch`)**:
+  - Calculates safe quantization, context length, Flash Attention / KV quantization flags, and full or proportional partial GPU layer offload (`-ngl`) across `ollama`, `llama-server`, and `vllm`, with optional `--boost` and `--exec`.
+- **Zero-Dependency Multi-GPU Web Cockpit (`gpudoc serve`)**:
+  - `ThreadingHTTPServer` web dashboard + REST telemetry API (`/`, `/api/health`, `/api/status`, `POST /api/clean`) with 60-sample ring buffer and optional `--token` authentication.
+- **Expanded Agent Integration**:
+  - Added `/fix`, `/trace`, `/shield`, `/launch`, `/serve` to interactive `gpudoc` shell and `gpudoc_fix_preview` + `gpudoc_launch_plan` tools to native stdio MCP server.
+
 ## v1.0.0 — 2026-12-13
 - **Rebranded to `gpudoc`**: Clean, memorable CLI & PyPI package name (`gpudoc`).
 - **Cross-Platform Hardening**:
