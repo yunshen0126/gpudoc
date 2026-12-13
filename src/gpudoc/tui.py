@@ -65,6 +65,7 @@ def build_cockpit_layout(
     toast: str,
     confirm_pid: Optional[int] = None,
     confirm_name: str = "",
+    console_width: int = 120,
 ) -> tuple[Layout, list[tuple[int, str, str]]]:
     """Build full-screen Rich Layout and return ``(layout, selectable_rows)``."""
     d = scan_rep.device
@@ -114,15 +115,18 @@ def build_cockpit_layout(
     )
     layout["host_card"].update(Panel(host_body, title=t("ui_host_title", lang), border_style="yellow"))
 
-    # Lower: Interactive process table (protect numeric/tag columns, ellipsis only on note)
+    # Lower: Interactive process table (adaptive for narrow 80-col terminals)
+    compact_mode = console_width < 95
+    show_note_col = console_width >= 90
     table = Table(expand=True, show_lines=False)
     table.add_column(" ", width=2, no_wrap=True)
-    table.add_column(t("col_pids" if grouped else "col_pid", lang), justify="right", width=11, no_wrap=True)
-    table.add_column(t("col_process", lang), style="bold", width=22, no_wrap=True, overflow="ellipsis")
-    table.add_column(t("col_dedicated", lang), justify="right", width=10, no_wrap=True)
-    table.add_column(t("col_shared", lang), justify="right", width=9, no_wrap=True)
-    table.add_column(t("col_tag", lang), justify="center", width=9, no_wrap=True)
-    table.add_column(t("col_note", lang), style="dim", ratio=1, no_wrap=True, overflow="ellipsis")
+    table.add_column(t("col_pids" if grouped else "col_pid", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_process", lang), style="bold", min_width=14, ratio=2, overflow="ellipsis")
+    table.add_column(t("col_dedicated", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_shared", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_tag", lang), justify="center", no_wrap=True)
+    if show_note_col:
+        table.add_column(t("col_note", lang), style="dim", ratio=2, no_wrap=True, overflow="ellipsis")
 
     selectable: list[tuple[int, str, str]] = []
     if grouped:
@@ -132,17 +136,17 @@ def build_cockpit_layout(
             marker = "[bold cyan]>[/]" if idx == selected_idx else " "
             row_style = "on grey23" if idx == selected_idx else ""
             tag = t("tag_zombie" if g.suspected_zombie else f"tag_{g.category}", lang)
-            note = get_process_hint(g.name, g.category, g.hint, g.dedicated_mb, g.suspected_zombie, lang)
-            table.add_row(
+            row_cells = [
                 marker,
                 f"x{g.count}" if g.count > 1 else str(g.pids[0]),
                 f"{g.name} (x{g.count})" if g.count > 1 else g.name,
                 f"{g.dedicated_mb:.1f} MiB",
                 f"{g.shared_mb:.1f} MiB",
                 tag,
-                note,
-                style=row_style,
-            )
+            ]
+            if show_note_col:
+                row_cells.append(get_process_hint(g.name, g.category, g.hint, g.dedicated_mb, g.suspected_zombie, lang))
+            table.add_row(*row_cells, style=row_style)
     else:
         items_raw = scan_rep.processes[:12]
         for idx, p in enumerate(items_raw):
@@ -150,20 +154,23 @@ def build_cockpit_layout(
             marker = "[bold cyan]>[/]" if idx == selected_idx else " "
             row_style = "on grey23" if idx == selected_idx else ""
             tag = t("tag_zombie" if p.suspected_zombie else f"tag_{p.category}", lang)
-            note = get_process_hint(p.name, p.category, p.hint, p.dedicated_mb, p.suspected_zombie, lang)
-            table.add_row(
+            row_cells = [
                 marker,
                 str(p.pid),
                 p.name,
                 f"{p.dedicated_mb:.1f} MiB",
                 f"{p.shared_mb:.1f} MiB",
                 tag,
-                note,
-                style=row_style,
-            )
+            ]
+            if show_note_col:
+                row_cells.append(get_process_hint(p.name, p.category, p.hint, p.dedicated_mb, p.suspected_zombie, lang))
+            table.add_row(*row_cells, style=row_style)
 
     if not selectable:
-        table.add_row(" ", "-", t("scan_empty", lang), "-", "-", "-", "-")
+        empty_cells = [" ", "-", t("scan_empty", lang), "-", "-", "-"]
+        if show_note_col:
+            empty_cells.append("-")
+        table.add_row(*empty_cells)
 
     layout["procs"].update(Panel(table, title=t("scan_table_title" if grouped else "scan_table_title_raw", lang, top=12)))
 
@@ -172,7 +179,8 @@ def build_cockpit_layout(
         footer_renderable = Text(t("ui_confirm_kill", lang, pid=confirm_pid, name=confirm_name), style="bold red")
         f_border = "red"
     else:
-        footer_renderable = Text(t("ui_keys", lang), style="dim")
+        footer_key = "ui_keys_compact" if compact_mode else "ui_keys"
+        footer_renderable = Text(t(footer_key, lang), style="dim")
         f_border = "blue"
     layout["footer"].update(Panel(footer_renderable, border_style=f_border))
     return layout, selectable
@@ -215,6 +223,7 @@ def run_tui(device_index: int = 0, lang: str = "zh", once: bool = False) -> None
             toast,
             confirm_pid=confirm_pid,
             confirm_name=confirm_name,
+            console_width=console.width,
         )
         if selectable:
             selected_idx = max(0, min(selected_idx, len(selectable) - 1))

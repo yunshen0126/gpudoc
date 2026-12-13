@@ -67,6 +67,14 @@ _RECLAIMABLE_APP = {
     "flclash.exe": "GUI proxy client hardware acceleration",
     "cefrendererprocess.exe": "Embedded CEF renderer process",
     "imeservice.exe": "Input method GPU rendering service",
+    "gameviewerserver.exe": "Remote desktop / streaming GPU service (close if idle)",
+    "todesk.exe": "ToDesk remote desktop client GPU rendering",
+    "todesk_service.exe": "ToDesk remote desktop service",
+    "sunloginclient.exe": "Sunlogin remote desktop GPU rendering",
+    "parsecd.exe": "Parsec streaming GPU encoder/renderer",
+    "rustdesk.exe": "RustDesk remote desktop GPU rendering",
+    "sunshine.exe": "Sunshine game streaming GPU encoder",
+    "moonlight.exe": "Moonlight streaming GPU decoder",
 }
 
 _AI_COMPUTE = {
@@ -398,10 +406,11 @@ def get_gpu_info(device_index: int = 0) -> GpuDeviceInfo:
             return _cpu_only_gpu_info(device_index)
 
 
-def _query_pdh_counter(counter_path: str) -> list[tuple[str, int]]:
-    """Query a Windows PDH English counter array safely and return ``(instance, value)`` pairs."""
-    if sys.platform != "win32":
-        return []
+def _query_pdh_counters(counter_paths: list[str]) -> list[list[tuple[str, int]]]:
+    """Query multiple Windows PDH English counters in ONE query/collect cycle."""
+    empty: list[list[tuple[str, int]]] = [[] for _ in counter_paths]
+    if sys.platform != "win32" or not counter_paths:
+        return empty
 
     import ctypes
     import ctypes.wintypes as wt
@@ -414,41 +423,58 @@ def _query_pdh_counter(counter_path: str) -> list[tuple[str, int]]:
 
     pdh = ctypes.windll.pdh
     query = ctypes.c_void_p()
-    counter = ctypes.c_void_p()
-
     if pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)) != 0:
-        return []
+        return empty
 
     try:
-        if pdh.PdhAddEnglishCounterW(query, counter_path, 0, ctypes.byref(counter)) != 0:
-            return []
+        handles: list[Optional[ctypes.c_void_p]] = []
+        for path in counter_paths:
+            cnt = ctypes.c_void_p()
+            if pdh.PdhAddEnglishCounterW(query, path, 0, ctypes.byref(cnt)) == 0:
+                handles.append(cnt)
+            else:
+                handles.append(None)
+
+        if not any(h is not None for h in handles):
+            return empty
         if pdh.PdhCollectQueryData(query) != 0:
-            return []
+            return empty
 
-        buf_size = wt.DWORD(0)
-        item_count = wt.DWORD(0)
-        status = pdh.PdhGetFormattedCounterArrayW(
-            counter, _PDH_FMT_LARGE, ctypes.byref(buf_size), ctypes.byref(item_count), None
-        )
-        if (status & 0xFFFFFFFF) != _PDH_MORE_DATA or buf_size.value == 0:
-            return []
-
-        buf = ctypes.create_string_buffer(buf_size.value)
-        status = pdh.PdhGetFormattedCounterArrayW(
-            counter, _PDH_FMT_LARGE, ctypes.byref(buf_size), ctypes.byref(item_count), buf
-        )
-        if (status & 0xFFFFFFFF) != 0:
-            return []
-
-        arr = ctypes.cast(buf, ctypes.POINTER(PDH_FMT_COUNTERVALUE_ITEM_W))
-        results: list[tuple[str, int]] = []
-        for i in range(item_count.value):
-            item = arr[i]
-            if item.szName and item.FmtValue.CStatus in (0, 1):
-                results.append((item.szName, int(item.FmtValue.largeValue)))
-        return results
+        out: list[list[tuple[str, int]]] = []
+        for cnt in handles:
+            if cnt is None:
+                out.append([])
+                continue
+            buf_size = wt.DWORD(0)
+            item_count = wt.DWORD(0)
+            status = pdh.PdhGetFormattedCounterArrayW(
+                cnt, _PDH_FMT_LARGE, ctypes.byref(buf_size), ctypes.byref(item_count), None
+            )
+            if (status & 0xFFFFFFFF) != _PDH_MORE_DATA or buf_size.value == 0:
+                out.append([])
+                continue
+            buf = ctypes.create_string_buffer(buf_size.value)
+            status = pdh.PdhGetFormattedCounterArrayW(
+                cnt, _PDH_FMT_LARGE, ctypes.byref(buf_size), ctypes.byref(item_count), buf
+            )
+            if (status & 0xFFFFFFFF) != 0:
+                out.append([])
+                continue
+            arr = ctypes.cast(buf, ctypes.POINTER(PDH_FMT_COUNTERVALUE_ITEM_W))
+            items: list[tuple[str, int]] = []
+            for i in range(item_count.value):
+                item = arr[i]
+                if item.szName and item.FmtValue.CStatus in (0, 1):
+                    items.append((item.szName, int(item.FmtValue.largeValue)))
+            out.append(items)
+        return out
     finally:
         pdh.PdhCloseQuery(query)
+
+
+def _query_pdh_counter(counter_path: str) -> list[tuple[str, int]]:
+    """Query a Windows PDH English counter array safely and return ``(instance, value)`` pairs."""
+    return _query_pdh_counters([counter_path])[0]
 
 
 def _aggregate_pdh_samples(
@@ -492,8 +518,12 @@ def _aggregate_pdh_samples(
 
 def get_windows_process_vram(phys_index: int = 0) -> dict[int, tuple[float, float]]:
     """Return ``{pid: (dedicated_mb, shared_mb)}`` using native Windows PDH counters."""
-    dedicated = _query_pdh_counter(r"\GPU Process Memory(*)\Dedicated Usage")
-    shared = _query_pdh_counter(r"\GPU Process Memory(*)\Shared Usage")
+    dedicated, shared = _query_pdh_counters(
+        [
+            r"\GPU Process Memory(*)\Dedicated Usage",
+            r"\GPU Process Memory(*)\Shared Usage",
+        ]
+    )
     return _aggregate_pdh_samples(dedicated, shared, phys_index=phys_index)
 
 

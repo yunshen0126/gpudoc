@@ -49,6 +49,8 @@ _ALREADY_DETACHED_CALLS = {"item", "detach", "cpu", "numpy", "tolist", "clone"}
 _SAFE_WRAPPER_NAMES = {"float", "int", "str", "bool", "len", "round", "repr", "dict", "list", "tuple", "set"}
 _EVAL_FUNC_HINTS = ("eval", "val", "valid", "test", "infer", "predict", "sample", "generate", "validate")
 _SCALAR_REDUCTION_CALLS = {"mean", "sum", "std", "var", "min", "max", "norm", "prod"}
+_AUGASSIGN_TARGET_HINTS = ("loss", "err", "acc", "score", "metric", "total", "running", "sum", "val", "train")
+_AUGASSIGN_VAL_HINTS = ("loss", "out", "err", "mean", "sum", "criterion", "pred", "logit")
 
 
 @dataclass
@@ -182,18 +184,88 @@ def _function_has_training_ops(func: ast.AST) -> bool:
     return False
 
 
-def _function_has_no_grad(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    for dec in func.decorator_list:
-        dec_names = _extract_names(dec)
-        if "no_grad" in dec_names or "inference_mode" in dec_names:
-            return True
-    for sub in ast.walk(func):
+def _body_has_no_grad(node: ast.AST) -> bool:
+    for sub in ast.walk(node):
         if isinstance(sub, ast.With):
             for item in sub.items:
                 ctx_names = _extract_names(item.context_expr)
                 if "no_grad" in ctx_names or "inference_mode" in ctx_names:
                     return True
     return False
+
+
+def _function_has_no_grad(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for dec in func.decorator_list:
+        dec_names = _extract_names(dec)
+        if "no_grad" in dec_names or "inference_mode" in dec_names:
+            return True
+    return _body_has_no_grad(func)
+
+
+def _stmt_sets_mode(stmt: ast.AST) -> Optional[str]:
+    """Return 'eval' or 'train' if stmt calls `.eval()` or `.train()`, else None."""
+    for sub in ast.walk(stmt):
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+            if sub.func.attr in ("eval", "train") and not sub.args and not sub.keywords:
+                return sub.func.attr
+    return None
+
+
+def _loop_uses_torch_inference(loop: ast.For) -> bool:
+    if _function_has_training_ops(loop) or _body_has_no_grad(loop):
+        return False
+    for sub in ast.walk(loop):
+        if isinstance(sub, ast.Call):
+            if isinstance(sub.func, ast.Name) and any(
+                h in sub.func.id.lower() for h in ("model", "net", "backbone", "encoder", "decoder")
+            ):
+                return True
+            if isinstance(sub.func, ast.Name) and sub.func.id == "torch":
+                return True
+            if isinstance(sub.func, ast.Attribute) and sub.func.attr in ("forward", "generate"):
+                return True
+        if isinstance(sub, ast.Name) and sub.id == "torch":
+            return True
+    return False
+
+
+def _collect_eval_loops_after_eval(stmts: list[ast.stmt]) -> list[ast.For]:
+    found: list[ast.For] = []
+    seen_eval = False
+    for stmt in stmts:
+        mode = _stmt_sets_mode(stmt)
+        if mode == "eval":
+            seen_eval = True
+            continue
+        if mode == "train":
+            seen_eval = False
+            continue
+        if isinstance(stmt, ast.For):
+            if seen_eval and _loop_uses_torch_inference(stmt):
+                found.append(stmt)
+                seen_eval = False
+            else:
+                # Recurse into outer epoch loops (`for epoch in ...: model.train(); ... model.eval(); for ...:`)
+                found.extend(_collect_eval_loops_after_eval(stmt.body))
+        elif _function_has_training_ops(stmt):
+            seen_eval = False
+    return found
+
+
+def _apply_span_edits(text: str, edits: list[_SpanEdit]) -> tuple[str, list[CodeFix]]:
+    if not edits:
+        return text, []
+    edits.sort(key=lambda e: (e.start, e.end), reverse=True)
+    filtered: list[_SpanEdit] = []
+    min_taken = len(text) + 1
+    for edit in edits:
+        if edit.end <= min_taken:
+            filtered.append(edit)
+            min_taken = edit.start
+    out = text
+    for edit in filtered:
+        out = out[: edit.start] + edit.replacement + out[edit.end :]
+    return out, [e.fix for e in filtered]
 
 
 def _function_uses_torch_model(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -325,6 +397,35 @@ def analyze_and_patch_source(
                         )
                     )
 
+        # 3b. DETACH_LOSS_AUGASSIGN (e.g. total_loss += loss)
+        if isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add):
+            val = node.value
+            if not _is_already_safe_append_arg(val) and val.end_lineno is not None and val.end_col_offset is not None:
+                tgt_names = _extract_names(node.target)
+                val_names = _extract_names(val)
+                tgt_ok = any(any(h in tok for h in _AUGASSIGN_TARGET_HINTS) for tok in tgt_names)
+                val_ok = any(any(h in tok for h in _AUGASSIGN_VAL_HINTS) for tok in val_names)
+                if tgt_ok and val_ok:
+                    start = _ast_pos_to_index(lines, offsets, val.lineno, val.col_offset)
+                    end = _ast_pos_to_index(lines, offsets, val.end_lineno, val.end_col_offset)
+                    before_expr = source[start:end]
+                    after_expr = f"({before_expr}).item()" if _needs_parens_for_method(val) else f"{before_expr}.item()"
+                    edits.append(
+                        _SpanEdit(
+                            start=start,
+                            end=end,
+                            replacement=after_expr,
+                            fix=CodeFix(
+                                rule_id="DETACH_LOSS_AUGASSIGN",
+                                line_no=val.lineno,
+                                end_line_no=val.end_lineno,
+                                before=before_expr,
+                                after=after_expr,
+                                explanation=t("fix_rule_DETACH_LOSS_AUGASSIGN", lang=lang),
+                            ),
+                        )
+                    )
+
         # 4. ADD_NO_GRAD_EVAL
         if has_torch and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             fn_low = node.name.lower()
@@ -356,27 +457,60 @@ def analyze_and_patch_source(
                     )
                 )
 
-    if not edits:
+    patched, pass1_fixes = _apply_span_edits(source, edits)
+
+    # Pass 2: EVAL_LOOP_NO_GRAD on mixed train+eval functions (run after inline edits so offsets never collide)
+    pass2_fixes: list[CodeFix] = []
+    if has_torch:
+        tree2 = ast.parse(patched)
+        lines2, offsets2 = _build_line_offsets(patched)
+        loop_edits: list[_SpanEdit] = []
+        for fn in ast.walk(tree2):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and _function_has_training_ops(fn):
+                for loop in _collect_eval_loops_after_eval(fn.body):
+                    if loop.end_lineno is None:
+                        continue
+                    s_idx = loop.lineno - 1
+                    e_idx = loop.end_lineno - 1
+                    if not (0 <= s_idx <= e_idx < len(lines2)):
+                        continue
+                    block_start = offsets2[s_idx]
+                    block_end = offsets2[e_idx] + len(lines2[e_idx])
+                    first_line = lines2[s_idx]
+                    indent = first_line[: len(first_line) - len(first_line.lstrip(" \t"))]
+                    indented_body = "".join(
+                        ("    " + ln) if ln.strip() else ln
+                        for ln in lines2[s_idx : e_idx + 1]
+                    )
+                    if not indented_body.endswith("\n"):
+                        indented_body += "\n"
+                    replacement = f"{indent}with torch.inference_mode():\n{indented_body}"
+                    loop_edits.append(
+                        _SpanEdit(
+                            start=block_start,
+                            end=block_end,
+                            replacement=replacement,
+                            fix=CodeFix(
+                                rule_id="EVAL_LOOP_NO_GRAD",
+                                line_no=loop.lineno,
+                                end_line_no=loop.end_lineno,
+                                before=first_line.strip(),
+                                after=f"with torch.inference_mode(): {first_line.strip()}",
+                                explanation=t("fix_rule_EVAL_LOOP_NO_GRAD", lang=lang),
+                            ),
+                        )
+                    )
+        if loop_edits:
+            patched, pass2_fixes = _apply_span_edits(patched, loop_edits)
+
+    all_fixes = pass1_fixes + pass2_fixes
+    if not all_fixes:
         return source, [], ""
-
-    # Sort descending by (start, end) so earlier character offsets remain valid
-    edits.sort(key=lambda e: (e.start, e.end), reverse=True)
-    # Guard against any accidental overlapping edits
-    filtered_edits: list[_SpanEdit] = []
-    min_taken = len(source) + 1
-    for edit in edits:
-        if edit.end <= min_taken:
-            filtered_edits.append(edit)
-            min_taken = edit.start
-
-    patched = source
-    for edit in filtered_edits:
-        patched = patched[: edit.start] + edit.replacement + patched[edit.end :]
 
     # Verify syntax integrity of patched output
     ast.parse(patched)
 
-    fixes = sorted((e.fix for e in filtered_edits), key=lambda f: (f.line_no, f.rule_id))
+    fixes = sorted(all_fixes, key=lambda f: (f.line_no, f.rule_id))
     diff_lines = list(
         difflib.unified_diff(
             source.splitlines(keepends=True),

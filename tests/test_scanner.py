@@ -48,6 +48,10 @@ def test_classify_process_categories():
     assert cat == "ai_compute"
     assert not recl
 
+    cat, _, recl = classify_process("GameViewerServer.exe")
+    assert cat == "reclaimable_app"
+    assert recl
+
 
 def test_is_suspected_zombie():
     assert is_suspected_zombie("ai_compute", 2048.0, status="zombie")

@@ -28,7 +28,7 @@ def test_cli_help_and_version():
 
     ver = runner.invoke(main, ["--version"])
     assert ver.exit_code == 0
-    assert "2.0.0" in ver.output
+    assert "2.1.0" in ver.output
 
 
 def test_cli_new_v03_commands():

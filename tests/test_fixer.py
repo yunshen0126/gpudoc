@@ -82,3 +82,31 @@ def test_fix_script_output_and_apply_backup(tmp_path: Path):
     assert bak.is_file()
     assert bak.read_text(encoding="utf-8") == src
     assert ".item()" in target.read_text(encoding="utf-8")
+
+
+def test_analyze_detaches_augassign_and_wraps_mixed_eval_loop():
+    src = (
+        "import torch\n"
+        "\n"
+        "def train_and_eval(model, loader, opt):\n"
+        "    total_loss = 0.0\n"
+        "    model.train()\n"
+        "    for x in loader:\n"
+        "        loss = model(x).mean()\n"
+        "        loss.backward()\n"
+        "        opt.step()\n"
+        "        total_loss += loss\n"
+        "    model.eval()\n"
+        "    preds = []\n"
+        "    for x in loader:\n"
+        "        out = model(x)\n"
+        "        preds.append(out.mean())\n"
+    )
+    patched, fixes, _diff = analyze_and_patch_source(src)
+    ast.parse(patched)
+    rule_ids = {f.rule_id for f in fixes}
+    assert {"DETACH_LOSS_AUGASSIGN", "EVAL_LOOP_NO_GRAD", "DETACH_LOSS_APPEND"} <= rule_ids
+    assert "total_loss += loss.item()" in patched
+    assert "with torch.inference_mode():" in patched
+    assert "preds.append(out.mean().item())" in patched
+    assert "@torch.inference_mode()" not in patched

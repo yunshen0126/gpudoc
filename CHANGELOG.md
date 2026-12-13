@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.1.0 — 2026-12-13
+- **CLI Elegance & Composable `run`**:
+  - Grouped `gpudoc --help` into 4 tidy categories (`Monitor & Inspect`, `Run, Debug & Auto-Fix`, `Models & Tuning`, `AI Agents`), added `--version`/`-V`, and hid legacy aliases (`can-i-run`, `boost`, `shell`, `version`).
+  - Added `--trace`, `--trace-out`, `--shield`, `--panic-mb`, and `--webhook` directly to `gpudoc run`.
+- **Faster Startup & Windows Polish**:
+  - Merged Windows PDH `Dedicated` + `Shared` counters into a single query/collect pass in `scanner.py`.
+  - Added 80ms TCP pre-check in `booster.py` before probing local Ollama HTTP API.
+  - Added remote-desktop/streaming GPU process recognition (`GameViewerServer.exe`, ToDesk, Sunlogin, Parsec, RustDesk, Sunshine, Moonlight).
+- **80-Column Adaptive Layouts & Multi-GPU Web Cockpit**:
+  - Eliminated narrow-terminal table truncation across `scan`, `can`, `fix`, `launch`, and `ui` (compact bottom hotkey bar).
+  - Made `launch` emit PowerShell-ready `$env:...` commands on Windows and localized notes.
+  - Upgraded `gpudoc serve` with per-GPU `history_by_gpu` selector and live `中文 / EN` UI toggle.
+- **Deeper `gpudoc fix` & `run -> fix` Loop**:
+  - Added `DETACH_LOSS_AUGASSIGN` (`total_loss += loss`) and `EVAL_LOOP_NO_GRAD` (auto-wraps post-`model.eval()` loops inside mixed train+eval functions with `with torch.inference_mode():`).
+  - `gpudoc run` OOM coroner now suggests the ready-to-run `gpudoc fix <file> --verify` command.
+  - Added animated terminal showcase GIF (`assets/demo.gif`) and `ruff` lint config (`0` errors).
+
 ## v2.0.0 — 2026-12-13
 - **Automated OOM Code Surgeon (`gpudoc fix`)**:
   - AST-based static diagnosis & surgical patching (`DETACH_LOSS_APPEND`, `ADD_NO_GRAD_EVAL`, `ZERO_GRAD_SET_TO_NONE`, `DATALOADER_PIN_MEMORY`) preserving user comments and formatting.

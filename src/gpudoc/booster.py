@@ -10,8 +10,10 @@ Reclaims GPU memory safely without killing user documents or OS shells:
 from __future__ import annotations
 
 import json
+import socket
 import subprocess
 import time
+import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -65,6 +67,15 @@ def unload_ollama_models(
 ) -> list[CleanAction]:
     """Query local Ollama `/api/ps` and gracefully unload any loaded VRAM models."""
     actions: list[CleanAction] = []
+    parsed = urllib.parse.urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=min(0.08, timeout)):
+            pass
+    except OSError:
+        return []
+
     ps_url = f"{base_url.rstrip('/')}/api/ps"
     try:
         with urllib.request.urlopen(ps_url, timeout=timeout) as resp:

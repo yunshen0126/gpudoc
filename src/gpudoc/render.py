@@ -756,6 +756,11 @@ def render_run_report(report: "RunReport", console: Console, lang: str = "zh") -
                 lines.append(f"      [dim]> {c['code']}[/]")
 
         lines.append(f"\n[bold green]{t('watch_fix_label', lang)}[/]{fix_txt}")
+        culprits = oom.get("culprits") or []
+        if culprits:
+            top_fn = str(culprits[0].get("filename") or "")
+            if top_fn.lower().endswith(".py"):
+                lines.append(f"[bold cyan]{t('oom_autofix_hint', lang, path=top_fn)}[/]")
         console.print(Panel("\n".join(lines), title=t("oom_title", lang), border_style="red"))
 
 

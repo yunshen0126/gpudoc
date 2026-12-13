@@ -157,6 +157,38 @@ PROCESS_HINTS: dict[str, dict[str, str]] = {
         "zh": "Windows 终端渲染",
         "en": "Windows Terminal GPU renderer",
     },
+    "gameviewerserver.exe": {
+        "zh": "网易 UU 远程/云桌面 GPU 推流服务（不用时退出可释放大块显存）",
+        "en": "Remote desktop / streaming GPU service (close if idle)",
+    },
+    "todesk.exe": {
+        "zh": "ToDesk 远程桌面（不用时关闭可释放编解码显存）",
+        "en": "ToDesk remote desktop GPU rendering",
+    },
+    "todesk_service.exe": {
+        "zh": "ToDesk 远程桌面后台服务",
+        "en": "ToDesk remote desktop service",
+    },
+    "sunloginclient.exe": {
+        "zh": "向日葵远程桌面（不用时退出可释放显存）",
+        "en": "Sunlogin remote desktop GPU rendering",
+    },
+    "parsecd.exe": {
+        "zh": "Parsec 远程串流服务（占编解码显存）",
+        "en": "Parsec streaming GPU encoder/renderer",
+    },
+    "rustdesk.exe": {
+        "zh": "RustDesk 远程桌面 GPU 渲染",
+        "en": "RustDesk remote desktop GPU rendering",
+    },
+    "sunshine.exe": {
+        "zh": "Sunshine 串流编码服务（占显存）",
+        "en": "Sunshine game streaming GPU encoder",
+    },
+    "moonlight.exe": {
+        "zh": "Moonlight 串流客户端硬件解码",
+        "en": "Moonlight streaming GPU decoder",
+    },
 }
 
 
@@ -410,11 +442,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "oom_fix_MISSING_NO_GRAD": "在验证/推理循环外包裹 `with torch.no_grad():` 或 `@torch.inference_mode()`。",
         "oom_fix_SINGLE_HUGE_ALLOC": "减小 batch_size / 序列长度，或开启 AMP 混合精度与梯度检查点。",
         "oom_fix_GENERAL_OOM": "运行 `gpudoc fit` 测算安全 batch size，或启用 AMP + 梯度累积。",
+        "oom_autofix_hint": "下一步：运行 `gpudoc fix {path} --verify` 一键自动修复并实机验证。",
         # Export
         "export_saved": "已导出分享战报卡片：{path}",
         # Interactive TUI
         "ui_title": "gpudoc ui — 交互式显卡指挥舱",
         "ui_keys": "[↑/↓ 或 j/k] 选择进程  [u] 卸载 Ollama  [p] 暂停/恢复壁纸  [x] 结束选中进程  [g] 合并/明细  [l] 切换中英  [q] 退出",
+        "ui_keys_compact": "[↑/↓]选进程 [u]卸Ollama [p]壁纸 [x]结束 [g]合并 [l]中英 [q]退出",
         "ui_confirm_kill": "确认结束 PID {pid} ({name})？按 [y] 确认，其他键取消",
         # v2.0.0: fix (OOM Auto-Surgeon)
         "fix_title": "gpudoc fix — OOM 代码自动外科手术",
@@ -428,7 +462,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "fix_col_before": "修复前",
         "fix_col_after": "修复后",
         "fix_rule_DETACH_LOSS_APPEND": "列表/日志收集了未断开计算图的 Tensor，改为 .item() / .detach()",
+        "fix_rule_DETACH_LOSS_AUGASSIGN": "累加器 += 未断开计算图的 Tensor，改为 .item()",
         "fix_rule_ADD_NO_GRAD_EVAL": "验证/推理函数缺少梯度屏蔽，注入 @torch.inference_mode()",
+        "fix_rule_EVAL_LOOP_NO_GRAD": "model.eval() 后的评估循环缺少梯度屏蔽，包裹 with torch.inference_mode():",
         "fix_rule_ZERO_GRAD_SET_TO_NONE": "optimizer.zero_grad() 建议启用 set_to_none=True 减少内存碎块与清零开销",
         "fix_rule_DATALOADER_PIN_MEMORY": "DataLoader 开启 pin_memory=True 提升 CPU->GPU 异步传输带宽",
         "fix_diff_hdr": "代码改动对比 (Unified Diff)",
@@ -707,11 +743,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "oom_fix_MISSING_NO_GRAD": "Wrap validation/inference loops with `with torch.no_grad():` or `@torch.inference_mode()`.",
         "oom_fix_SINGLE_HUGE_ALLOC": "Lower batch_size or sequence length, or enable AMP + gradient checkpointing.",
         "oom_fix_GENERAL_OOM": "Run `gpudoc fit` to find safe batch size or use AMP + gradient accumulation.",
+        "oom_autofix_hint": "Next step: run `gpudoc fix {path} --verify` to auto-patch and verify live.",
         # Export
         "export_saved": "Exported shareable SVG report card: {path}",
         # Interactive TUI
         "ui_title": "gpudoc ui — Interactive GPU Cockpit",
         "ui_keys": "[Up/Down or j/k] Select  [u] Unload Ollama  [p] Pause/Play Wallpaper  [x] Kill  [g] Group/Raw  [l] Lang  [q] Quit",
+        "ui_keys_compact": "[↑/↓]Sel [u]Ollama [p]Wallp [x]Kill [g]Grp [l]Lang [q]Quit",
         "ui_confirm_kill": "Kill PID {pid} ({name})? Press [y] to confirm, any other key to cancel",
         # v2.0.0: fix (OOM Auto-Surgeon)
         "fix_title": "gpudoc fix — Automated OOM Code Surgeon",
@@ -725,7 +763,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "fix_col_before": "Before",
         "fix_col_after": "After",
         "fix_rule_DETACH_LOSS_APPEND": "Appending autograd Tensor to list/log retains graph -> use .item() / .detach()",
+        "fix_rule_DETACH_LOSS_AUGASSIGN": "Accumulating autograd Tensor with += retains graph -> use .item()",
         "fix_rule_ADD_NO_GRAD_EVAL": "Eval/inference function lacks gradient guard -> inject @torch.inference_mode()",
+        "fix_rule_EVAL_LOOP_NO_GRAD": "Eval loop after model.eval() lacks gradient guard -> wrap with torch.inference_mode():",
         "fix_rule_ZERO_GRAD_SET_TO_NONE": "Pass set_to_none=True to optimizer.zero_grad() to reduce fragmentation",
         "fix_rule_DATALOADER_PIN_MEMORY": "Enable pin_memory=True on DataLoader for faster H2D transfers",
         "fix_diff_hdr": "Patch Diff (Unified Diff)",
