@@ -80,6 +80,7 @@ class RecipeResult:
     shared_spill_mb: float = 0.0
     status: str = "ok"
     note: str = ""
+    bound_reason: str = "ok"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -94,6 +95,8 @@ class Prescription:
     impact: str
     detail: str
     snippet: str = ""
+    code: str = ""
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -708,6 +711,7 @@ def _build_prescriptions(
     recipes: list[RecipeResult],
     target_effective_batch: int,
     benchmark: Optional[HardwareBenchmark],
+    budget_mb: float = 10000.0,
 ) -> tuple[list[Prescription], Optional[str], int]:
     prescriptions: list[Prescription] = []
 
@@ -722,6 +726,8 @@ def _build_prescriptions(
                 title=f"Reclaim ~{scan.reclaimable_mb:.0f} MB VRAM before training",
                 impact=f"+{scan.reclaimable_mb:.0f} MB physical headroom",
                 detail=f"Background GUI/GPU apps detected ({targets}). Closing or pausing them prevents silent WDDM spills.",
+                code="RECLAIM",
+                meta={"mb": scan.reclaimable_mb, "targets": targets},
             )
         )
 
@@ -751,6 +757,15 @@ def _build_prescriptions(
                     f'with torch.amp.autocast("cuda", dtype={amp_dtype}):\n'
                     "    loss = criterion(model(x), y)"
                 ),
+                code="AMP",
+                meta={
+                    "label": best_recipe.label,
+                    "b0": fp32.max_safe_batch,
+                    "b1": best_recipe.max_safe_batch,
+                    "x": speedup,
+                    "t0": fp32.samples_per_sec,
+                    "t1": best_recipe.samples_per_sec,
+                },
             )
         )
     elif best_recipe and not fp32:
@@ -760,6 +775,8 @@ def _build_prescriptions(
                 title=f"Use {best_recipe.label} to fit inside physical VRAM",
                 impact=f"FP32 OOMs even at batch=1; {best_recipe.label} fits batch={best_recipe.max_safe_batch}",
                 detail="FP32 exceeds your safe VRAM budget; mixed precision or gradient checkpointing is required.",
+                code="FIT_NON_FP32",
+                meta={"label": best_recipe.label, "b1": best_recipe.max_safe_batch},
             )
         )
 
@@ -783,14 +800,21 @@ def _build_prescriptions(
                         "    optimizer.step()\n"
                         "    optimizer.zero_grad(set_to_none=True)"
                     ),
+                    code="ACCUM",
+                    meta={"steps": grad_accum, "target": target_effective_batch, "micro": micro_bs},
                 )
             )
 
-    # 4. Activation dominance -> Gradient checkpointing
+    # 4. Activation dominance -> Gradient checkpointing (ONLY when VRAM is actually tight!)
     if anatomy and anatomy.peak_allocated_mb > 0:
         act_ratio = anatomy.activations_mb / anatomy.peak_allocated_mb
         frag_ratio = anatomy.fragmentation_mb / max(anatomy.peak_reserved_mb, 1.0)
-        if act_ratio >= 0.45:
+        vram_tight = (
+            anatomy.peak_reserved_mb >= 0.65 * budget_mb
+            or fp32 is None
+            or (best_recipe is not None and best_recipe.max_safe_batch < target_effective_batch)
+        )
+        if vram_tight and act_ratio >= 0.45:
             ckpt_recipe = next((r for r in valid if r.grad_checkpoint), None)
             extra = (
                 f" (unlocked max batch={ckpt_recipe.max_safe_batch} in probe)"
@@ -804,9 +828,14 @@ def _build_prescriptions(
                     impact=f"Trades ~20% extra compute for 40-60% activation VRAM reduction{extra}",
                     detail="Top activation layers dominate memory; recomputing forward blocks during backward frees large batch headroom.",
                     snippet="from torch.utils.checkpoint import checkpoint\ny = checkpoint(block, x, use_reentrant=False)",
+                    code="CKPT",
+                    meta={
+                        "pct": act_ratio * 100.0,
+                        "ckpt_bs": ckpt_recipe.max_safe_batch if ckpt_recipe else 0,
+                    },
                 )
             )
-        if frag_ratio >= 0.15 and anatomy.fragmentation_mb >= 200.0:
+        if anatomy.peak_reserved_mb >= 0.60 * budget_mb and frag_ratio >= 0.15 and anatomy.fragmentation_mb >= 256.0:
             prescriptions.append(
                 Prescription(
                     priority="P2",
@@ -814,6 +843,8 @@ def _build_prescriptions(
                     impact="Reduces sudden OOMs caused by non-contiguous cached blocks",
                     detail="Enable expandable allocator segments and release gradients with set_to_none=True.",
                     snippet='$env:PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"',
+                    code="FRAG",
+                    meta={"mb": anatomy.fragmentation_mb},
                 )
             )
 
@@ -826,6 +857,8 @@ def _build_prescriptions(
                 impact=f"PCIe H2D bandwidth {benchmark.pcie_pageable_gbs:.1f} -> {benchmark.pcie_pinned_gbs:.1f} GB/s",
                 detail="Measured pinned transfers are noticeably faster than pageable transfers on this system.",
                 snippet="DataLoader(dataset, batch_size=..., pin_memory=True, num_workers=4, persistent_workers=True)",
+                code="PINNED",
+                meta={"page": benchmark.pcie_pageable_gbs, "pin": benchmark.pcie_pinned_gbs},
             )
         )
 
@@ -843,6 +876,7 @@ def diagnose(
     headroom_mb: float = 512.0,
     include_recipes: Optional[list[str]] = None,
     with_bench: bool = False,
+    on_progress: Optional[Callable[[str], None]] = None,
 ) -> DiagnosisReport:
     """Run full VRAM diagnosis, safe batch search, and optimization recommendations."""
     if not torch.cuda.is_available():
@@ -855,9 +889,14 @@ def diagnose(
             raise ValueError("input_fn is required when passing a model_fn callable.")
         spec = FitSpec(name=name, model_fn=spec_or_model_fn, input_fn=input_fn, loss_fn=loss_fn)
 
+    def _prog(msg: str) -> None:
+        if on_progress is not None:
+            on_progress(msg)
+
     device = torch.device(f"cuda:{device_index}")
     _cleanup_cuda(device)
 
+    _prog("Scanning GPU headroom...")
     scan = scan_gpu(device_index=device_index)
     # Use the tighter of NVML free and torch mem_get_info
     torch_free_b, _ = torch.cuda.mem_get_info(device)
@@ -889,6 +928,7 @@ def diagnose(
     outcomes_by_recipe: dict[str, tuple[int, Optional[_ProbeOutcome], Optional[torch.dtype], bool]] = {}
 
     for key, label, dtype, use_ckpt in candidate_recipes:
+        _prog(f"Probing {label}...")
         max_bs, outcome, fail_reason = find_max_batch(
             spec=spec,
             dtype=dtype,
@@ -912,9 +952,11 @@ def diagnose(
                     samples_per_sec=0.0,
                     status=fail_reason,
                     note="Exceeds safe physical VRAM even at batch=1",
+                    bound_reason="oom_b1",
                 )
             )
         else:
+            bound_reason = "capped" if max_bs == max_batch_size else fail_reason
             note = "Capped at --max-batch" if max_bs == max_batch_size else f"Bound by {fail_reason}"
             recipes.append(
                 RecipeResult(
@@ -930,6 +972,7 @@ def diagnose(
                     shared_spill_mb=outcome.shared_spill_mb,
                     status="ok",
                     note=note,
+                    bound_reason=bound_reason,
                 )
             )
 
@@ -943,6 +986,7 @@ def diagnose(
             break
 
     if ref_key is not None:
+        _prog("Profiling layer activation hotspots...")
         ref_bs, ref_out, ref_dtype, _ = outcomes_by_recipe[ref_key]
         if ref_out is not None:
             hotspots = _profile_layer_hotspots(
@@ -964,6 +1008,7 @@ def diagnose(
 
     benchmark = load_cached_benchmark(scan.device.name)
     if with_bench or benchmark is None:
+        _prog("Running quick hardware Roofline benchmark...")
         try:
             benchmark = run_benchmark(device_index=device_index, quick=True, save_cache=True)
         except Exception:
@@ -975,6 +1020,7 @@ def diagnose(
         recipes=recipes,
         target_effective_batch=target_effective_batch,
         benchmark=benchmark,
+        budget_mb=budget_mb,
     )
 
     return DiagnosisReport(

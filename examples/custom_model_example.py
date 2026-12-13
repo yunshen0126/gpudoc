@@ -40,7 +40,8 @@ def build_spec() -> vramdoc.FitSpec:
 
 
 if __name__ == "__main__":
+    from vramdoc.i18n import detect_lang
     from vramdoc.render import make_console, render_diagnosis
 
     report = vramdoc.diagnose(build_spec(), target_effective_batch=64, max_batch_size=64)
-    render_diagnosis(report, make_console())
+    render_diagnosis(report, make_console(), lang=detect_lang())

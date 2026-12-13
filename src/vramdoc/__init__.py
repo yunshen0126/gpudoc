@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from vramdoc.scanner import GpuDeviceInfo, ProcessVramInfo, ScanReport, scan_all_gpus, scan_gpu
+from vramdoc.i18n import detect_lang
+from vramdoc.scanner import (
+    GpuDeviceInfo,
+    ProcessGroup,
+    ProcessVramInfo,
+    ScanReport,
+    group_processes,
+    scan_all_gpus,
+    scan_gpu,
+)
 from vramdoc.watcher import HostContender, SlowdownFinding, WatchReport, WatchSample, watch_gpu
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 _LAZY_BENCH = {"HardwareBenchmark", "PrecisionBench", "run_benchmark"}
 _LAZY_PROF = {
@@ -45,14 +54,17 @@ __all__ = [
     "MemoryAnatomy",
     "PrecisionBench",
     "Prescription",
+    "ProcessGroup",
     "ProcessVramInfo",
     "RecipeResult",
     "ScanReport",
     "SlowdownFinding",
     "WatchReport",
     "WatchSample",
+    "detect_lang",
     "diagnose",
     "find_max_batch",
+    "group_processes",
     "run_benchmark",
     "scan_all_gpus",
     "scan_gpu",

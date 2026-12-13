@@ -41,3 +41,5 @@ def test_diagnose_mlp_heavy_end_to_end():
     assert len(report.anatomy.hotspots) > 0
     assert len(report.recipes) == 2
     assert all(r.max_safe_batch > 0 for r in report.recipes)
+    # Small model using < 65% of budget should not spam Gradient Checkpointing advice
+    assert not any(p.code == "CKPT" for p in report.prescriptions)

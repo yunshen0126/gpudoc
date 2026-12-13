@@ -1,26 +1,27 @@
-"""Rich terminal dashboards for vramdoc scan, bench, and fit reports."""
+"""Polished bilingual Rich terminal dashboards for vramdoc v0.2."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from vramdoc.scanner import ScanReport
-from vramdoc.watcher import WatchReport
+from vramdoc.i18n import get_process_hint, t
+from vramdoc.scanner import ScanReport, group_processes
+from vramdoc.watcher import WatchReport, WatchSample
 
 if TYPE_CHECKING:
     from vramdoc.benchmark import HardwareBenchmark
-    from vramdoc.profiler import DiagnosisReport
+    from vramdoc.profiler import DiagnosisReport, Prescription
 
 _CATEGORY_STYLE = {
-    "reclaimable_high": ("ASSASSIN", "bold red"),
-    "reclaimable_app": ("APP", "yellow"),
-    "ai_compute": ("AI", "bold cyan"),
-    "system_essential": ("SYSTEM", "dim"),
-    "other": ("OTHER", "white"),
+    "reclaimable_high": ("tag_reclaimable_high", "bold red"),
+    "reclaimable_app": ("tag_reclaimable_app", "yellow"),
+    "ai_compute": ("tag_ai_compute", "bold cyan"),
+    "system_essential": ("tag_system_essential", "dim"),
+    "other": ("tag_other", "white"),
 }
 
 _SEVERITY_STYLE = {
@@ -30,14 +31,83 @@ _SEVERITY_STYLE = {
     "OK": "bold green",
 }
 
+_SPARK_BLOCKS = "▁▂▃▄▅▆▇█"
+
 
 def make_console() -> Console:
-    return Console(highlight=False, soft_wrap=True)
+    """Create Console without soft_wrap so Rich Panels/Tables wrap cleanly without clipping."""
+    return Console(highlight=False)
 
 
-def render_scan(report: ScanReport, console: Console, top: int = 15, show_cmd: bool = False) -> None:
+def make_bar(ratio: float, width: int = 20, color: Optional[str] = None) -> str:
+    """Render a compact visual progress bar."""
+    clamped = max(0.0, min(1.0, float(ratio)))
+    filled = int(round(clamped * width))
+    empty = width - filled
+    if color is None:
+        color = "red" if clamped >= 0.85 else ("yellow" if clamped >= 0.60 else "green")
+    return f"[{color}]{'█' * filled}[/][dim]{'░' * empty}[/]"
+
+
+def make_sparkline(values: list[float], max_val: float = 100.0, width: int = 24) -> str:
+    """Render a compact terminal waveform sparkline."""
+    if not values:
+        return ""
+    tail = values[-width:]
+    denom = max(float(max_val), 1e-6)
+    chars: list[str] = []
+    for v in tail:
+        idx = int(round(max(0.0, min(1.0, float(v) / denom)) * (len(_SPARK_BLOCKS) - 1)))
+        chars.append(_SPARK_BLOCKS[idx])
+    return "".join(chars)
+
+
+def _localized_scan_tips(report: ScanReport, lang: str) -> list[str]:
+    tips: list[str] = []
+    zombies = [p for p in report.processes if p.suspected_zombie]
+    if zombies:
+        items = ", ".join(f"PID {p.pid} ({p.dedicated_mb:.0f} MB)" for p in zombies[:3])
+        tips.append(t("tip_zombie", lang, items=items))
+
+    reclaim_high = [p for p in report.processes if p.category == "reclaimable_high"]
+    if reclaim_high:
+        names = ", ".join(sorted({p.name for p in reclaim_high})[:4])
+        total_h = sum(p.dedicated_mb for p in reclaim_high)
+        tips.append(t("tip_assassin", lang, names=names, mb=total_h))
+
+    reclaim_app = [p for p in report.processes if p.category == "reclaimable_app"]
+    if reclaim_app:
+        total_a = sum(p.dedicated_mb for p in reclaim_app)
+        if total_a >= 100.0:
+            names = ", ".join(sorted({p.name for p in reclaim_app})[:4])
+            tips.append(t("tip_app", lang, names=names, mb=total_a))
+
+    spilled = [p for p in report.processes if p.shared_mb >= 256.0 and p.category == "ai_compute"]
+    if spilled:
+        tips.append(t("tip_spill", lang, mb=sum(p.shared_mb for p in spilled)))
+
+    if report.device.utilization_pct is not None and report.device.utilization_pct >= 20.0 and not any(
+        p.category == "ai_compute" for p in report.processes
+    ):
+        tips.append(t("tip_idle_util", lang, util=report.device.utilization_pct))
+
+    if not tips:
+        tips.append(t("tip_clean", lang))
+    return tips
+
+
+def render_scan(
+    report: ScanReport,
+    console: Console,
+    top: int = 8,
+    show_cmd: bool = False,
+    grouped: bool = True,
+    lang: str = "zh",
+    verbose: bool = False,
+) -> None:
     d = report.device
-    used_pct = (d.used_mb / max(d.total_mb, 1.0)) * 100.0
+    used_ratio = d.used_mb / max(d.total_mb, 1.0)
+    used_pct = used_ratio * 100.0
     util_str = f"{d.utilization_pct:.0f}%" if d.utilization_pct is not None else "N/A"
     temp_str = f"{d.temperature_c:.0f}C" if d.temperature_c is not None else "N/A"
     pwr_str = (
@@ -46,84 +116,141 @@ def render_scan(report: ScanReport, console: Console, top: int = 15, show_cmd: b
         else "N/A"
     )
 
-    header = (
-        f"[bold cyan]GPU {d.index}: {d.name}[/] ({d.driver_model}, driver {d.driver_version})\n"
-        f"VRAM: [bold]{d.used_mb:.0f} / {d.total_mb:.0f} MiB[/] ({used_pct:.1f}% used)  |  "
-        f"Free: [bold green]{d.free_mb:.0f} MiB[/]  |  "
-        f"Util: {util_str}  |  Temp: {temp_str}  |  Power: {pwr_str}"
+    free_gb = d.free_mb / 1024.0
+    verdict = (
+        t("scan_verdict_reclaim", lang, free_gb=free_gb, free_mb=d.free_mb, reclaim=report.reclaimable_mb)
+        if report.reclaimable_mb >= 80.0
+        else t("scan_verdict_clean", lang, free_gb=free_gb, free_mb=d.free_mb)
     )
-    console.print(Panel(header, title="vramdoc scan — GPU Status", border_style="cyan"))
 
-    table = Table(title=f"Per-Process VRAM Attribution (Top {top})", show_lines=False)
-    table.add_column("PID", justify="right", style="dim", width=7)
+    bar = make_bar(used_ratio, width=22)
+    header = (
+        f"[bold cyan]{t('scan_gpu_line', lang, idx=d.index, name=d.name, model=d.driver_model, drv=d.driver_version)}[/]\n"
+        f"{bar}  {t('scan_vram_bar', lang, used=d.used_mb, total=d.total_mb, pct=used_pct, free=d.free_mb)}\n"
+        f"{t('scan_hw_line', lang, util=util_str, temp=temp_str, pwr=pwr_str)}\n"
+        f"[bold green]{verdict}[/]"
+    )
+    console.print(Panel(header, title=t("scan_title", lang), border_style="cyan"))
+
+    limit = top if not verbose else max(top, 20)
+    use_grouped = grouped and not show_cmd
+    title_key = "scan_table_title" if use_grouped else "scan_table_title_raw"
+    table = Table(title=t(title_key, lang, top=limit), show_lines=False, expand=True)
+    table.add_column(t("col_pids" if use_grouped else "col_pid", lang), justify="right", style="dim", no_wrap=True)
     if show_cmd:
-        table.add_column("User", style="dim", max_width=14)
-    table.add_column("Process", style="bold", min_width=16)
-    table.add_column("Dedicated", justify="right", width=11)
-    table.add_column("Shared", justify="right", width=10)
-    table.add_column("Tag", justify="center", width=10)
-    table.add_column("Action / Note", style="dim")
+        table.add_column(t("col_user", lang), style="dim", no_wrap=True)
+    table.add_column(t("col_process", lang), style="bold", no_wrap=True)
+    table.add_column(t("col_dedicated", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_shared", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_tag", lang), justify="center", no_wrap=True)
+    table.add_column(t("col_note", lang), style="dim", overflow="fold")
 
-    for proc in report.processes[:top]:
-        if proc.suspected_zombie:
-            tag_text, tag_style = ("ZOMBIE?", "bold magenta")
-        else:
-            tag_text, tag_style = _CATEGORY_STYLE.get(proc.category, ("OTHER", "white"))
-        ded_style = "bold red" if proc.category == "reclaimable_high" else "white"
-        note = proc.cmdline if (show_cmd and proc.cmdline and not proc.suspected_zombie) else proc.hint
-        row = [str(proc.pid)]
-        if show_cmd:
-            row.append(proc.username or "-")
-        row.extend(
-            [
-                proc.name,
-                f"[{ded_style}]{proc.dedicated_mb:.1f} MiB[/]",
-                f"{proc.shared_mb:.1f} MiB",
-                f"[{tag_style}]{tag_text}[/]",
+    if use_grouped:
+        groups = group_processes(report.processes)[:limit]
+        for grp in groups:
+            if grp.suspected_zombie:
+                tag_key, tag_style = ("tag_zombie", "bold magenta")
+            else:
+                tag_key, tag_style = _CATEGORY_STYLE.get(grp.category, ("tag_other", "white"))
+            ded_style = "bold red" if grp.category == "reclaimable_high" else "white"
+            pid_col = f"x{grp.count}" if grp.count > 1 else str(grp.pids[0])
+            name_col = f"{grp.name} (x{grp.count})" if grp.count > 1 else grp.name
+            note = get_process_hint(grp.name, grp.category, grp.hint, grp.dedicated_mb, grp.suspected_zombie, lang)
+            table.add_row(
+                pid_col,
+                name_col,
+                f"[{ded_style}]{grp.dedicated_mb:.1f} MiB[/]",
+                f"{grp.shared_mb:.1f} MiB",
+                f"[{tag_style}]{t(tag_key, lang)}[/]",
                 note,
-            ]
-        )
-        table.add_row(*row)
+            )
+        has_rows = bool(groups)
+    else:
+        rows = report.processes[:limit]
+        for proc in rows:
+            if proc.suspected_zombie:
+                tag_key, tag_style = ("tag_zombie", "bold magenta")
+            else:
+                tag_key, tag_style = _CATEGORY_STYLE.get(proc.category, ("tag_other", "white"))
+            ded_style = "bold red" if proc.category == "reclaimable_high" else "white"
+            if show_cmd and proc.cmdline and not proc.suspected_zombie:
+                note = proc.cmdline
+            else:
+                note = get_process_hint(
+                    proc.name, proc.category, proc.hint, proc.dedicated_mb, proc.suspected_zombie, lang
+                )
+            row = [str(proc.pid)]
+            if show_cmd:
+                row.append(proc.username or "-")
+            row.extend(
+                [
+                    proc.name,
+                    f"[{ded_style}]{proc.dedicated_mb:.1f} MiB[/]",
+                    f"{proc.shared_mb:.1f} MiB",
+                    f"[{tag_style}]{t(tag_key, lang)}[/]",
+                    note,
+                ]
+            )
+            table.add_row(*row)
+        has_rows = bool(rows)
 
-    if not report.processes:
-        empty = ["-", "(no active GPU memory consumers > 1 MiB)", "-", "-", "-", "-"]
+    if not has_rows:
+        empty = ["-", t("scan_empty", lang), "-", "-", "-", "-"]
         if show_cmd:
             empty.insert(1, "-")
         table.add_row(*empty)
 
     console.print(table)
 
-    summary = (
-        f"Reclaimable now: [bold yellow]~{report.reclaimable_mb:.0f} MiB[/] "
-        f"(High-priority: [bold red]{report.reclaimable_high_mb:.0f} MiB[/])  |  "
-        f"Total Shared GPU Mem: {report.total_shared_mb:.0f} MiB"
+    summary = t(
+        "scan_reclaim_summary",
+        lang,
+        reclaim=report.reclaimable_mb,
+        high=report.reclaimable_high_mb,
+        shared=report.total_shared_mb,
     )
-    tips_text = "\n".join(f" - {t}" for t in report.tips)
+    tips = _localized_scan_tips(report, lang)
+    tips_text = "\n".join(f" • {tip}" for tip in tips)
     console.print(
-        Panel(f"{summary}\n\n[bold]Recommendations:[/]\n{tips_text}", title="Pre-Train Action Plan", border_style="yellow")
+        Panel(
+            f"[bold]{summary}[/]\n\n{tips_text}",
+            title=t("scan_action_title", lang),
+            border_style="yellow",
+        )
     )
 
 
-def render_scan_all(reports: list[ScanReport], console: Console, top: int = 10, show_cmd: bool = False) -> None:
-    """Render a multi-GPU server overview and recommend the cleanest GPU."""
+def render_scan_all(
+    reports: list[ScanReport],
+    console: Console,
+    top: int = 8,
+    show_cmd: bool = False,
+    grouped: bool = True,
+    lang: str = "zh",
+    verbose: bool = False,
+) -> None:
     if not reports:
         console.print("[red]No GPUs detected.[/]")
         return
 
-    overview = Table(title="vramdoc scan --all — Multi-GPU Server Overview")
-    overview.add_column("GPU", justify="right", style="bold cyan", width=5)
-    overview.add_column("Name", style="bold")
-    overview.add_column("Free VRAM", justify="right")
-    overview.add_column("Used / Total", justify="right")
-    overview.add_column("Util", justify="right")
-    overview.add_column("Temp", justify="right")
-    overview.add_column("Procs (Zombie?)", justify="right")
+    overview = Table(title=t("scan_all_title", lang), expand=True)
+    overview.add_column(t("col_gpu", lang), justify="right", style="bold cyan", no_wrap=True)
+    overview.add_column(t("col_name", lang), style="bold")
+    overview.add_column(t("col_free", lang), justify="right", no_wrap=True)
+    overview.add_column(t("col_used_total", lang), justify="right", no_wrap=True)
+    overview.add_column(t("col_util", lang), justify="right", no_wrap=True)
+    overview.add_column(t("col_temp", lang), justify="right", no_wrap=True)
+    overview.add_column(t("col_procs", lang), justify="right", no_wrap=True)
 
     best_report = max(reports, key=lambda r: (r.device.free_mb, -(r.device.utilization_pct or 0.0)))
     for rep in reports:
         d = rep.device
         zombies = sum(1 for p in rep.processes if p.suspected_zombie)
-        z_str = f"{len(rep.processes)} ([bold magenta]{zombies} zombie?[/])" if zombies else str(len(rep.processes))
+        z_str = (
+            f"{len(rep.processes)} ([bold magenta]{zombies} {t('tag_zombie', lang)}[/])"
+            if zombies
+            else str(len(rep.processes))
+        )
         mark = "*" if d.index == best_report.device.index else " "
         overview.add_row(
             f"{mark}{d.index}",
@@ -137,100 +264,303 @@ def render_scan_all(reports: list[ScanReport], console: Console, top: int = 10, 
 
     console.print(overview)
     console.print(
-        f"[bold green]Recommended GPU:[/] CUDA:{best_report.device.index} "
-        f"({best_report.device.name}, {best_report.device.free_mb:.0f} MiB free)\n"
+        f"[bold green]{t('recommended_gpu', lang, idx=best_report.device.index, name=best_report.device.name, free=best_report.device.free_mb)}[/]\n"
     )
     for rep in reports:
-        render_scan(rep, console, top=top, show_cmd=show_cmd)
+        render_scan(rep, console, top=top, show_cmd=show_cmd, grouped=grouped, lang=lang, verbose=verbose)
 
 
-def render_benchmark(bench: HardwareBenchmark, console: Console) -> None:
-    mode = "quick" if bench.quick else "standard"
-    info = (
-        f"[bold cyan]{bench.device_name}[/] (SM {bench.compute_capability}, mode: {mode})\n"
-        f"VRAM Copy Bandwidth: [bold green]{bench.vram_bw_gbs:.1f} GB/s[/]  |  "
-        f"PCIe H2D Pageable: [yellow]{bench.pcie_pageable_gbs:.2f} GB/s[/]  |  "
-        f"PCIe H2D Pinned: [bold green]{bench.pcie_pinned_gbs:.2f} GB/s[/]"
+def build_watch_live_panel(
+    device_name: str,
+    total_mb: float,
+    samples: list[WatchSample],
+    duration: float,
+    lang: str = "zh",
+) -> Panel:
+    """Build a crisp real-time telemetry panel for Rich Live."""
+    if not samples:
+        return Panel("...", title=t("watch_live_title", lang), border_style="cyan")
+
+    cur = samples[-1]
+    gpu_bar = make_bar(cur.gpu_util_pct / 100.0, width=20)
+    vram_bar = make_bar(cur.vram_used_mb / max(total_mb, 1.0), width=20)
+    spark = make_sparkline([s.gpu_util_pct for s in samples], max_val=100.0, width=28)
+
+    temp_s = f"{cur.temp_c:.0f}C" if cur.temp_c is not None else "N/A"
+    clk_s = f"{cur.sm_clock_mhz} MHz" if cur.sm_clock_mhz is not None else "N/A"
+    delta_vram = cur.vram_used_mb - samples[0].vram_used_mb
+
+    hint_line = (
+        t("watch_live_hint_cont", lang, elapsed=cur.t_sec)
+        if duration <= 0.0
+        else t("watch_live_hint_timed", lang, elapsed=min(cur.t_sec, duration), total=duration)
     )
-    console.print(Panel(info, title="vramdoc bench — Empirical Hardware Ceilings", border_style="cyan"))
 
-    table = Table(title="Measured Compute & Roofline Ridge Points")
-    table.add_column("Precision", style="bold")
-    table.add_column("GEMM Throughput", justify="right")
-    table.add_column("Roofline Ridge Point", justify="right")
-    table.add_column("Interpretation", style="dim")
+    body = (
+        f"[bold cyan]{device_name}[/]  |  [dim]{hint_line}[/]\n\n"
+        f"{t('watch_live_gpu', lang)} {gpu_bar}  [bold]{cur.gpu_util_pct:5.1f}%[/]   "
+        f"{t('watch_live_trend', lang)} [cyan]{spark}[/]\n"
+        f"{t('watch_live_mem', lang)} {vram_bar}  [bold]{cur.vram_used_mb:6.0f} / {total_mb:.0f} MiB[/] "
+        f"({delta_vram:+.1f} MiB)\n\n"
+        f"[dim]{t('watch_live_meta', lang, temp=temp_s, clk=clk_s, cpu=cur.host_cpu_pct, n=len(samples))}[/]"
+    )
+    return Panel(body, title=t("watch_live_title", lang), border_style="cyan")
+
+
+def render_watch(report: WatchReport, console: Console, lang: str = "zh") -> None:
+    """Render final live GPU & host slowdown diagnosis in localized natural language."""
+    temp_str = f"{report.avg_temp_c:.1f}C (max {report.max_temp_c:.0f}C)" if report.avg_temp_c is not None else "N/A"
+    clk_str = f"{report.avg_sm_clock_mhz:.0f} MHz" if report.avg_sm_clock_mhz is not None else "N/A"
+    scope = (
+        t("watch_header_scope_pid", lang, pid=report.watched_pid)
+        if report.watched_pid is not None
+        else t("watch_header_scope_all", lang)
+    )
+
+    spark = make_sparkline([s.gpu_util_pct for s in report.samples], max_val=100.0, width=30)
+    line1 = t("watch_summary_1", lang, idx=report.device_index, name=report.device_name, dur=report.duration_s, n=report.sample_count, scope=scope)
+    line2 = t("watch_summary_2", lang, avg=report.avg_gpu_util, min=report.min_gpu_util, max=report.max_gpu_util, idle=report.low_util_ratio * 100.0, mem=report.avg_mem_util)
+    line3 = t("watch_summary_3", lang, start=report.vram_start_mb, end=report.vram_end_mb, delta=report.vram_delta_mb, clk=clk_str, temp=temp_str, cpu=report.avg_host_cpu_pct)
+
+    header = f"[bold cyan]{line1}[/]\n{line2}  [cyan]{spark}[/]\n{line3}"
+    console.print(Panel(header, title=t("watch_title", lang), border_style="cyan"))
+
+    if report.throttle_counts:
+        t_table = Table(title=t("watch_throttle_title", lang), expand=True)
+        t_table.add_column(t("col_reason", lang), style="bold yellow")
+        t_table.add_column(t("col_samples", lang), justify="right")
+        for reason, cnt in sorted(report.throttle_counts.items(), key=lambda kv: -kv[1]):
+            t_table.add_row(reason, f"{cnt} / {report.sample_count}")
+        console.print(t_table)
+
+    if report.contenders:
+        c_table = Table(title=t("watch_contender_title", lang), expand=True)
+        c_table.add_column(t("col_pid", lang), justify="right", style="dim", no_wrap=True)
+        c_table.add_column(t("col_process", lang), style="bold")
+        c_table.add_column(t("col_user", lang), style="dim")
+        c_table.add_column(t("col_cpu_pct", lang), justify="right", no_wrap=True)
+        for c in report.contenders:
+            c_table.add_row(str(c.pid), c.name, c.username or "-", f"{c.cpu_pct:.1f}%")
+        console.print(c_table)
+
+    f_lines: list[str] = []
+    for f in report.findings:
+        sev_style = _SEVERITY_STYLE.get(f.severity, "white")
+        code = f.code
+        meta = dict(f.meta or {})
+        if code == "IDLE_GPU":
+            suffix = "COMPUTE" if meta.get("has_compute") else "NO_COMPUTE"
+            title = t(f"wf_IDLE_GPU_{suffix}_title", lang, **meta) if meta else f.title
+            detail = t(f"wf_IDLE_GPU_{suffix}_detail", lang, **meta) if meta else f.detail
+            fix = t(f"wf_IDLE_GPU_{suffix}_fix", lang, **meta) if meta else f.fix
+        else:
+            title = t(f"wf_{code}_title", lang, **meta) if meta else f.title
+            detail = t(f"wf_{code}_detail", lang, **meta) if meta else f.detail
+            fix = t(f"wf_{code}_fix", lang, **meta) if meta else f.fix
+
+        f_lines.append(f"[{sev_style}][{f.severity}] {title}[/]")
+        f_lines.append(f"  {detail}")
+        f_lines.append(f"  [green]{t('watch_fix_label', lang)}[/]{fix}")
+        f_lines.append("")
+
+    console.print(Panel("\n".join(f_lines).rstrip(), title=t("watch_findings_title", lang), border_style="yellow"))
+
+
+def render_benchmark(bench: HardwareBenchmark, console: Console, lang: str = "zh") -> None:
+    mode = t("bench_mode_quick", lang) if bench.quick else t("bench_mode_std", lang)
+    info = t(
+        "bench_summary",
+        lang,
+        name=bench.device_name,
+        cc=bench.compute_capability,
+        mode=mode,
+        bw=bench.vram_bw_gbs,
+        page=bench.pcie_pageable_gbs,
+        pin=bench.pcie_pinned_gbs,
+    )
+    console.print(Panel(info, title=t("bench_title", lang), border_style="cyan"))
+
+    table = Table(title=t("bench_table_title", lang), expand=True)
+    table.add_column(t("col_precision", lang), style="bold", no_wrap=True)
+    table.add_column(t("col_tflops", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_ridge", lang), justify="right", no_wrap=True)
+    table.add_column(t("col_interp", lang), style="dim", overflow="fold")
 
     for p in bench.precisions:
-        interp = (
-            "Compute-heavy ops easily reach peak"
-            if p.ridge_point_flops_per_byte < 80
-            else "Needs high arithmetic intensity (batch/tile) to saturate Tensor Cores"
-        )
+        interp = t("bench_interp_low", lang) if p.ridge_point_flops_per_byte < 80 else t("bench_interp_high", lang)
         table.add_row(
             p.precision.upper(),
             f"[bold green]{p.tflops:.2f} TFLOPS[/]",
             f"{p.ridge_point_flops_per_byte:.1f} FLOPs/Byte",
             interp,
         )
-
     console.print(table)
 
 
-def render_diagnosis(report: DiagnosisReport, console: Console) -> None:
+def _format_prescription(p: Prescription, lang: str) -> tuple[str, str, str]:
+    meta = dict(p.meta or {})
+    code = p.code
+    if code == "RECLAIM":
+        return (
+            t("rx_RECLAIM_title", lang, **meta),
+            t("rx_RECLAIM_impact", lang, **meta),
+            t("rx_RECLAIM_detail", lang, **meta),
+        )
+    if code == "AMP":
+        return (
+            t("rx_AMP_title", lang, **meta),
+            t("rx_AMP_impact", lang, **meta),
+            t("rx_AMP_detail", lang, **meta),
+        )
+    if code == "FIT_NON_FP32":
+        return (
+            t("rx_FIT_NON_FP32_title", lang, **meta),
+            t("rx_FIT_NON_FP32_impact", lang, **meta),
+            t("rx_FIT_NON_FP32_detail", lang, **meta),
+        )
+    if code == "ACCUM":
+        return (
+            t("rx_ACCUM_title", lang, **meta),
+            t("rx_ACCUM_impact", lang, **meta),
+            t("rx_ACCUM_detail", lang, **meta),
+        )
+    if code == "CKPT":
+        ckpt_bs = meta.get("ckpt_bs", 0)
+        extra = t("rx_CKPT_extra", lang, bs=ckpt_bs) if ckpt_bs else ""
+        return (
+            t("rx_CKPT_title", lang, **meta),
+            t("rx_CKPT_impact", lang, extra=extra, **meta),
+            t("rx_CKPT_detail", lang, **meta),
+        )
+    if code == "FRAG":
+        return (
+            t("rx_FRAG_title", lang, **meta),
+            t("rx_FRAG_impact", lang, **meta),
+            t("rx_FRAG_detail", lang, **meta),
+        )
+    if code == "PINNED":
+        return (
+            t("rx_PINNED_title", lang, **meta),
+            t("rx_PINNED_impact", lang, **meta),
+            t("rx_PINNED_detail", lang, **meta),
+        )
+    return p.title, p.impact, p.detail
+
+
+def _localized_bound_note(bound_reason: str, fallback: str, lang: str) -> str:
+    mapping = {
+        "capped": "note_capped",
+        "budget_exceeded": "note_bound_budget",
+        "cuda_oom": "note_bound_oom",
+        "wddm_shared_spill": "note_bound_spill",
+        "oom_b1": "note_oom_b1",
+    }
+    key = mapping.get(bound_reason)
+    return t(key, lang) if key else fallback
+
+
+def render_diagnosis(
+    report: DiagnosisReport,
+    console: Console,
+    lang: str = "zh",
+    verbose: bool = False,
+) -> None:
     d = report.scan.device
     param_m = report.param_count / 1e6
-    header = (
-        f"Model: [bold cyan]{report.model_name}[/] ({param_m:.2f}M params)  |  "
-        f"GPU: [bold]{d.name}[/] ({d.total_mb:.0f} MiB)\n"
-        f"Free VRAM now: [bold green]{d.free_mb:.0f} MiB[/]  |  "
-        f"Safe Budget (with {report.headroom_mb:.0f} MiB headroom): [bold]{report.budget_mb:.0f} MiB[/]  |  "
-        f"Background Reclaimable: [yellow]~{report.scan.reclaimable_mb:.0f} MiB[/]"
-    )
-    console.print(Panel(header, title="vramdoc fit — Training VRAM Diagnosis", border_style="cyan"))
 
-    # 1. Memory Anatomy
+    # 1. Top TL;DR Conclusion Card
+    best = next((r for r in report.recipes if r.recipe == report.recommended_recipe and r.max_safe_batch > 0), None)
+    fp32 = next((r for r in report.recipes if r.recipe == "fp32" and r.max_safe_batch > 0), None)
+    if best is not None:
+        speed_note = ""
+        if fp32 is not None and best.recipe != "fp32" and fp32.samples_per_sec > 0:
+            speed_note = t("fit_speed_vs_fp32", lang, x=best.samples_per_sec / fp32.samples_per_sec)
+        accum_note = (
+            t("fit_accum_note", lang, target=report.target_effective_batch, steps=report.recommended_grad_accum)
+            if report.recommended_grad_accum > 1
+            else ""
+        )
+        tldr = t(
+            "fit_tldr_body",
+            lang,
+            recipe=best.label,
+            bs=best.max_safe_batch,
+            tps=best.samples_per_sec,
+            speed_note=speed_note,
+            res=best.peak_reserved_mb,
+            budget=report.budget_mb,
+            accum_note=accum_note,
+        )
+        tldr_border = "green"
+    else:
+        tldr = t("fit_tldr_oom", lang, budget=report.budget_mb)
+        tldr_border = "red"
+
+    console.print(Panel(tldr, title=t("fit_tldr_title", lang), border_style=tldr_border))
+
+    header = t(
+        "fit_header_line",
+        lang,
+        model=report.model_name,
+        params=param_m,
+        gpu=d.name,
+        total=d.total_mb,
+        free=d.free_mb,
+        headroom=report.headroom_mb,
+        budget=report.budget_mb,
+        reclaim=report.scan.reclaimable_mb,
+    )
+    console.print(Panel(header, title=t("fit_header_title", lang), border_style="cyan"))
+
+    # 2. Memory Anatomy
     if report.anatomy is not None:
         a = report.anatomy
-        anat_table = Table(title=f"VRAM Anatomy (batch={a.batch_size}, recipe={a.recipe})")
-        anat_table.add_column("Component", style="bold")
-        anat_table.add_column("Size (MiB)", justify="right")
-        anat_table.add_column("Share of Reserved", justify="right")
+        anat_table = Table(title=t("fit_anat_title", lang, bs=a.batch_size, recipe=a.recipe), expand=True)
+        anat_table.add_column(t("col_component", lang), style="bold")
+        anat_table.add_column(t("col_size", lang), justify="right", no_wrap=True)
+        anat_table.add_column(t("col_share", lang), justify="right", no_wrap=True)
 
         denom = max(a.peak_reserved_mb, 1.0)
         rows = [
-            ("Model Parameters + Buffers", a.params_mb),
-            ("Gradients", a.gradients_mb),
-            ("Optimizer States", a.optimizer_mb),
-            ("Forward Activations (est.)", a.activations_mb),
-            ("Allocator Cache / Fragmentation", a.fragmentation_mb),
+            (t("anat_params", lang), a.params_mb),
+            (t("anat_grads", lang), a.gradients_mb),
+            (t("anat_opt", lang), a.optimizer_mb),
+            (t("anat_act", lang), a.activations_mb),
+            (t("anat_frag", lang), a.fragmentation_mb),
         ]
         for label, val in rows:
-            anat_table.add_row(label, f"{val:.1f} MiB", f"{(val / denom) * 100:.1f}%")
+            ratio = val / denom
+            anat_table.add_row(
+                label,
+                f"{val:.1f} MiB",
+                f"{make_bar(ratio, width=10)} {ratio * 100:4.1f}%",
+            )
         anat_table.add_row(
-            "[bold]Peak Reserved Total[/]",
+            f"[bold]{t('anat_total', lang)}[/]",
             f"[bold]{a.peak_reserved_mb:.1f} MiB[/]",
-            f"[bold]100.0%[/] (allocated {a.peak_allocated_mb:.1f} MiB)",
+            f"[bold]100.0%[/] ({t('anat_alloc_note', lang, alloc=a.peak_allocated_mb)})",
         )
         console.print(anat_table)
 
         if a.hotspots:
-            hs_table = Table(title="Top-5 Activation Memory Hotspots (Single Forward)")
-            hs_table.add_column("Layer", style="bold")
-            hs_table.add_column("Type", style="dim")
-            hs_table.add_column("Output Shape")
-            hs_table.add_column("Output Size", justify="right")
-            for h in a.hotspots:
+            top_k = 5 if verbose else 3
+            hs_table = Table(title=t("fit_hotspot_title", lang, k=min(top_k, len(a.hotspots))), expand=True)
+            hs_table.add_column(t("col_layer", lang), style="bold")
+            hs_table.add_column(t("col_type", lang), style="dim", no_wrap=True)
+            hs_table.add_column(t("col_shape", lang), no_wrap=True)
+            hs_table.add_column(t("col_out_size", lang), justify="right", no_wrap=True)
+            for h in a.hotspots[:top_k]:
                 hs_table.add_row(h.name, h.module_type, h.output_shape, f"{h.activation_mb:.2f} MiB")
             console.print(hs_table)
 
-    # 2. Recipe comparison matrix
-    rec_table = Table(title="Auto-Tuned Safe Batch Size & Throughput Matrix")
-    rec_table.add_column("Recipe", style="bold")
-    rec_table.add_column("Max Safe Batch", justify="right")
-    rec_table.add_column("Peak Reserved", justify="right")
-    rec_table.add_column("Step Time", justify="right")
-    rec_table.add_column("Throughput", justify="right")
-    rec_table.add_column("Note", style="dim")
+    # 3. Recipe Comparison Matrix
+    rec_table = Table(title=t("fit_matrix_title", lang), expand=True)
+    rec_table.add_column(t("col_recipe", lang), style="bold")
+    rec_table.add_column(t("col_max_bs", lang), justify="right", no_wrap=True)
+    rec_table.add_column(t("col_peak_res", lang), justify="right", no_wrap=True)
+    rec_table.add_column(t("col_step_ms", lang), justify="right", no_wrap=True)
+    rec_table.add_column(t("col_tps", lang), justify="right", no_wrap=True)
+    rec_table.add_column(t("col_recipe_note", lang), style="dim", overflow="fold")
 
     for r in report.recipes:
         is_best = r.recipe == report.recommended_recipe
@@ -243,63 +573,22 @@ def render_diagnosis(report: DiagnosisReport, console: Console) -> None:
             else (f"{r.samples_per_sec:.1f} /s" if r.max_safe_batch > 0 else "-")
         )
         label = f"* {r.label}" if is_best else r.label
-        rec_table.add_row(label, bs_str, res_str, time_str, tps_str, r.note)
+        note = _localized_bound_note(r.bound_reason, r.note, lang)
+        rec_table.add_row(label, bs_str, res_str, time_str, tps_str, note)
 
     console.print(rec_table)
 
-    # 3. Prescriptions
-    if report.prescriptions:
+    # 4. Crisp Prescriptions
+    rx_list = report.prescriptions if verbose else report.prescriptions[:3]
+    if rx_list:
         lines: list[str] = []
-        for idx, p in enumerate(report.prescriptions, start=1):
-            lines.append(f"[bold yellow][{p.priority}] {idx}. {p.title}[/]")
-            lines.append(f"    Impact: [green]{p.impact}[/]")
-            lines.append(f"    Why: {p.detail}")
+        for idx, p in enumerate(rx_list, start=1):
+            title, impact, detail = _format_prescription(p, lang)
+            lines.append(f"[bold yellow][{p.priority}] {idx}. {title}[/]")
+            lines.append(f"  {t('rx_impact', lang)}[green]{impact}[/]")
+            lines.append(f"  {t('rx_why', lang)}{detail}")
             if p.snippet:
-                indented = "\n".join(f"      {line}" for line in p.snippet.splitlines())
+                indented = "\n".join(f"    {line}" for line in p.snippet.splitlines())
                 lines.append(f"[dim]{indented}[/]")
             lines.append("")
-        console.print(Panel("\n".join(lines).rstrip(), title="Prescriptions (Actionable Fixes)", border_style="green"))
-
-
-def render_watch(report: WatchReport, console: Console) -> None:
-    """Render live GPU & host slowdown diagnosis."""
-    temp_str = f"{report.avg_temp_c:.1f}C (max {report.max_temp_c:.0f}C)" if report.avg_temp_c is not None else "N/A"
-    clk_str = f"{report.avg_sm_clock_mhz:.0f} MHz" if report.avg_sm_clock_mhz is not None else "N/A"
-    pid_str = f"PID {report.watched_pid}" if report.watched_pid is not None else "All processes"
-
-    header = (
-        f"[bold cyan]GPU {report.device_index}: {report.device_name}[/]  |  "
-        f"Window: {report.duration_s:.1f}s ({report.sample_count} samples)  |  Scope: {pid_str}\n"
-        f"GPU Util: [bold]{report.avg_gpu_util:.1f}%[/] avg (min {report.min_gpu_util:.0f}%, max {report.max_gpu_util:.0f}%, idle {report.low_util_ratio * 100:.0f}%)  |  "
-        f"Mem Ctrl Util: {report.avg_mem_util:.1f}%\n"
-        f"VRAM: {report.vram_start_mb:.0f} -> {report.vram_end_mb:.0f} MiB (delta {report.vram_delta_mb:+.1f} MiB)  |  "
-        f"SM Clock: {clk_str}  |  Temp: {temp_str}  |  Host CPU: {report.avg_host_cpu_pct:.1f}%"
-    )
-    console.print(Panel(header, title="vramdoc watch — Live Bottleneck & Leak Telemetry", border_style="cyan"))
-
-    if report.throttle_counts:
-        t_table = Table(title="NVML Hardware/Power Throttle Events")
-        t_table.add_column("Reason", style="bold yellow")
-        t_table.add_column("Samples Triggered", justify="right")
-        for reason, cnt in sorted(report.throttle_counts.items(), key=lambda kv: -kv[1]):
-            t_table.add_row(reason, f"{cnt} / {report.sample_count}")
-        console.print(t_table)
-
-    if report.contenders:
-        c_table = Table(title="Top Host CPU Contenders (Noisy Neighbors)")
-        c_table.add_column("PID", justify="right", style="dim", width=7)
-        c_table.add_column("Process", style="bold")
-        c_table.add_column("User", style="dim")
-        c_table.add_column("CPU % (Host)", justify="right")
-        for c in report.contenders:
-            c_table.add_row(str(c.pid), c.name, c.username or "-", f"{c.cpu_pct:.1f}%")
-        console.print(c_table)
-
-    f_lines: list[str] = []
-    for f in report.findings:
-        sev_style = _SEVERITY_STYLE.get(f.severity, "white")
-        f_lines.append(f"[{sev_style}][{f.severity}] {f.title}[/] ({f.code})")
-        f_lines.append(f"    {f.detail}")
-        f_lines.append(f"    [green]Fix:[/] {f.fix}")
-        f_lines.append("")
-    console.print(Panel("\n".join(f_lines).rstrip(), title="Live Diagnosis Findings", border_style="yellow"))
+        console.print(Panel("\n".join(lines).rstrip(), title=t("fit_rx_title", lang), border_style="green"))

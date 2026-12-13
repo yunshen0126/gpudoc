@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Optional
+from typing import Any, Callable, Optional
 
 import psutil
 
@@ -59,6 +59,7 @@ class SlowdownFinding:
     title: str
     detail: str
     fix: str
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -231,6 +232,7 @@ def analyze_watch_samples(
                 title="GPU thermal throttling detected",
                 detail=f"Max temperature reached {max_temp or 'N/A'}C (throttle events: {thermal_hits}/{n} samples).",
                 fix="Check server airflow/fan curve, clean dust, or cap power limit slightly to stabilize sustained clocks.",
+                meta={"max_temp": max_temp or "N/A", "hits": thermal_hits, "n": n},
             )
         )
 
@@ -243,6 +245,7 @@ def analyze_watch_samples(
                 title="GPU running at TDP power limit",
                 detail=f"SW_POWER_CAP active in {pwr_hits}/{n} samples while GPU util averaged {avg_gpu}%.",
                 fix="Normal under heavy Tensor Core compute; switching FP32->BF16/FP16 yields higher throughput per watt.",
+                meta={"hits": pwr_hits, "n": n, "avg_gpu": avg_gpu},
             )
         )
 
@@ -254,6 +257,7 @@ def analyze_watch_samples(
                 title=f"Target PID spilled {max_shared:.0f} MB into Windows Shared GPU Memory",
                 detail="Overflowing dedicated VRAM into system RAM over PCIe causes severe step-time slowdowns.",
                 fix="Lower batch size or run `vramdoc fit` to find safe physical VRAM boundaries.",
+                meta={"max_shared": max_shared},
             )
         )
 
@@ -265,6 +269,7 @@ def analyze_watch_samples(
                 title=f"Monotonic VRAM growth (+{vram_delta:.1f} MB over {duration_s:.1f}s)",
                 detail="Allocated GPU memory climbed steadily across samples, matching graph retention or cache leak patterns.",
                 fix="Verify loss logging uses `loss.item()`, wrap eval in `with torch.no_grad():`, and avoid keeping tensor refs in lists.",
+                meta={"delta": vram_delta, "dur": duration_s},
             )
         )
 
@@ -277,6 +282,7 @@ def analyze_watch_samples(
                 title=f"GPU starved / sawtooth utilization (avg {avg_gpu}%, idle {low_ratio * 100:.0f}% of window)",
                 detail="GPU is repeatedly waiting on CPU data loading, host-device syncs, or small-batch launches.",
                 fix="Increase DataLoader `num_workers`, enable `pin_memory=True` & `persistent_workers=True`, and avoid per-step `.item()`/`.cpu()`.",
+                meta={"avg_gpu": avg_gpu, "idle_pct": low_ratio * 100.0},
             )
         )
 
@@ -289,6 +295,7 @@ def analyze_watch_samples(
                     title=f"No Python/AI compute process active (desktop/GUI GPU load avg {avg_gpu}%)",
                     detail=f"GPU activity (peak {max_gpu:.0f}%) comes from GUI/desktop apps rather than a training job.",
                     fix="Run `vramdoc scan` to inspect GUI consumers (e.g. Wallpaper Engine, browsers) before starting training.",
+                    meta={"avg_gpu": avg_gpu, "max_gpu": max_gpu, "has_compute": False},
                 )
             )
         else:
@@ -299,6 +306,7 @@ def analyze_watch_samples(
                     title="No active GPU compute load observed during watch window",
                     detail=f"Max GPU utilization was {max_gpu:.0f}% (VRAM in use: {vram_end:.0f} MB).",
                     fix="Run `vramdoc watch --pid <PID>` while a training script is active to diagnose runtime slowdowns.",
+                    meta={"max_gpu": max_gpu, "vram_end": vram_end, "has_compute": False},
                 )
             )
     elif max_gpu < 10.0 and avg_gpu < 5.0:
@@ -309,6 +317,7 @@ def analyze_watch_samples(
                 title="Compute process detected, but GPU stayed nearly idle during watch window",
                 detail=f"Max GPU utilization was {max_gpu:.0f}% (VRAM in use: {vram_end:.0f} MB).",
                 fix="Script may be blocked in CPU preprocessing, disk I/O, or deadlocked DDP.",
+                meta={"max_gpu": max_gpu, "vram_end": vram_end, "has_compute": True},
             )
         )
 
@@ -321,6 +330,7 @@ def analyze_watch_samples(
                 title=f"High host CPU load ({avg_cpu}%) with noisy neighbors",
                 detail=f"Non-target host processes consuming heavy CPU: {top_names}.",
                 fix="Reduce competing CPU jobs on this server or adjust `num_workers` / `OMP_NUM_THREADS`.",
+                meta={"avg_cpu": avg_cpu, "names": top_names},
             )
         )
 
@@ -332,6 +342,7 @@ def analyze_watch_samples(
                 title=f"GPU compute pipeline looks healthy (avg util {avg_gpu}%)",
                 detail="No thermal throttling, memory leak trend, or severe GPU starvation detected.",
                 fix="Keep monitoring or run `vramdoc fit` to verify precision/batch headroom.",
+                meta={"avg_gpu": avg_gpu},
             )
         )
 
@@ -364,14 +375,16 @@ def analyze_watch_samples(
 
 def watch_gpu(
     device_index: int = 0,
-    duration: float = 10.0,
+    duration: float = 5.0,
     interval: float = 0.5,
     pid: Optional[int] = None,
+    on_sample: Optional[Callable[[WatchSample, list[WatchSample]], None]] = None,
 ) -> WatchReport:
-    """Monitor live GPU and host telemetry for ``duration`` seconds and diagnose bottlenecks."""
+    """Monitor live GPU and host telemetry; ``duration <= 0`` runs until Ctrl+C."""
     info = get_gpu_info(device_index=device_index)
     interval = max(0.1, float(interval))
-    duration = max(interval, float(duration))
+    continuous = float(duration) <= 0.0
+    target_duration = 0.0 if continuous else max(interval, float(duration))
 
     # Prime psutil CPU counters before sampling loop
     psutil.cpu_percent(interval=None)
@@ -385,22 +398,22 @@ def watch_gpu(
     t_start = time.perf_counter()
     next_tick = t_start
 
-    while True:
-        now = time.perf_counter()
-        elapsed = now - t_start
-        gpu_util, mem_util, used_mb, temp_c, power_w, sm_clk = _read_nvml_sample(device_index)
-        throttles = get_throttle_reasons(device_index=device_index)
-        host_cpu = float(psutil.cpu_percent(interval=None))
-        host_ram = float(psutil.virtual_memory().percent)
+    try:
+        while True:
+            now = time.perf_counter()
+            elapsed = now - t_start
+            gpu_util, mem_util, used_mb, temp_c, power_w, sm_clk = _read_nvml_sample(device_index)
+            throttles = get_throttle_reasons(device_index=device_index)
+            host_cpu = float(psutil.cpu_percent(interval=None))
+            host_ram = float(psutil.virtual_memory().percent)
 
-        pid_shared = 0.0
-        if pid is not None and sys.platform == "win32":
-            vram_map = get_windows_process_vram(phys_index=device_index)
-            if pid in vram_map:
-                pid_shared = vram_map[pid][1]
+            pid_shared = 0.0
+            if pid is not None and sys.platform == "win32":
+                vram_map = get_windows_process_vram(phys_index=device_index)
+                if pid in vram_map:
+                    pid_shared = vram_map[pid][1]
 
-        samples.append(
-            WatchSample(
+            sample = WatchSample(
                 t_sec=round(elapsed, 2),
                 gpu_util_pct=gpu_util,
                 mem_util_pct=mem_util,
@@ -413,19 +426,23 @@ def watch_gpu(
                 throttle_reasons=throttles,
                 pid_shared_mb=pid_shared,
             )
-        )
+            samples.append(sample)
+            if on_sample is not None:
+                on_sample(sample, samples)
 
-        if elapsed + interval * 0.5 >= duration:
-            break
-        next_tick += interval
-        sleep_s = next_tick - time.perf_counter()
-        if sleep_s > 0:
-            time.sleep(sleep_s)
+            if not continuous and elapsed + interval * 0.5 >= target_duration:
+                break
+            next_tick += interval
+            sleep_s = next_tick - time.perf_counter()
+            if sleep_s > 0:
+                time.sleep(sleep_s)
+    except KeyboardInterrupt:
+        pass
 
     contenders = _sample_host_contenders(watched_pid=pid, top_k=3)
     procs = get_process_vram(device_index=device_index)
     has_compute = any(p.category == "ai_compute" and p.dedicated_mb >= 50.0 for p in procs)
-    actual_dur = max(time.perf_counter() - t_start, duration)
+    actual_dur = max(time.perf_counter() - t_start, samples[-1].t_sec if samples else 0.1)
     return analyze_watch_samples(
         device_index=device_index,
         device_name=info.name,

@@ -13,12 +13,32 @@ def test_cli_help_and_version():
     assert res.exit_code == 0
     assert "scan" in res.output
     assert "watch" in res.output
+    assert "doctor" in res.output
     assert "bench" in res.output
     assert "fit" in res.output
 
     ver = runner.invoke(main, ["version"])
     assert ver.exit_code == 0
-    assert "0.1.0" in ver.output
+    assert "0.2.0" in ver.output
+
+
+def test_cli_bare_and_bilingual_scan():
+    runner = CliRunner()
+    bare = runner.invoke(main, ["--lang", "zh"])
+    assert bare.exit_code == 0
+    assert "显存" in bare.output
+
+    en = runner.invoke(main, ["scan", "--lang", "en"])
+    assert en.exit_code == 0
+    assert "VRAM" in en.output
+
+
+def test_cli_doctor_json():
+    runner = CliRunner()
+    res = runner.invoke(main, ["doctor", "--json"])
+    assert res.exit_code == 0
+    data = json.loads(res.output)
+    assert "scan" in data and "watch" in data
 
 
 def test_cli_scan_and_watch_json():
