@@ -38,3 +38,34 @@ def test_local_config_json_resolution(tmp_path):
 
     s2 = spec_from_hf_config("test", cfg)
     assert s2.params_b == spec.params_b
+
+
+def test_2026_models_and_multimodal_text_config(tmp_path):
+    for key, expected in [
+        ("qwen3-8b", "Qwen3-8B"),
+        ("qwen3-30b-a3b", "Qwen3-30B-A3B"),
+        ("gemma3-12b", "Gemma-3-12B"),
+        ("deepseek-v3", "DeepSeek-V3"),
+        ("wan2.1-14b", "Wan2.1"),
+    ]:
+        rep = estimate_can_i_run(key, vram_gb=24.0, allow_network=False)
+        assert expected in rep.model.name
+
+    mm_cfg = {
+        "architectures": ["Gemma3ForConditionalGeneration"],
+        "text_config": {
+            "hidden_size": 3840,
+            "num_hidden_layers": 48,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 8,
+            "intermediate_size": 15360,
+            "vocab_size": 262208,
+            "max_position_embeddings": 131072,
+        },
+    }
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps(mm_cfg), encoding="utf-8")
+    spec = resolve_model_spec(str(p), allow_network=False)
+    assert spec.num_layers == 48
+    assert spec.num_kv_heads == 8
+    assert 8.0 <= spec.params_b <= 16.0

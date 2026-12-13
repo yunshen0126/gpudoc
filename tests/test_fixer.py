@@ -110,3 +110,40 @@ def test_analyze_detaches_augassign_and_wraps_mixed_eval_loop():
     assert "with torch.inference_mode():" in patched
     assert "preds.append(out.mean().item())" in patched
     assert "@torch.inference_mode()" not in patched
+
+
+def test_new_v24_ast_rules_and_strict_idempotency():
+    src = (
+        "import torch\n"
+        "from torch.utils.data import DataLoader\n"
+        "\n"
+        "def run_train(model, ds):\n"
+        "    model.gradient_checkpointing_enable()\n"
+        "    loader = DataLoader(ds, batch_size=8, num_workers=4)\n"
+        "    preds = []\n"
+        "    for batch in loader:\n"
+        "        logits = model(batch)\n"
+        "        preds.append(logits)\n"
+        "        torch.cuda.empty_cache()\n"
+        "    return preds\n"
+    )
+    patched, fixes, _diff = analyze_and_patch_source(src)
+    ast.parse(patched)
+    rule_ids = {f.rule_id for f in fixes}
+    assert {
+        "GRAD_CKPT_USE_CACHE",
+        "DATALOADER_PIN_MEMORY",
+        "DATALOADER_PERSISTENT_WORKERS",
+        "DETACH_OUTPUT_APPEND",
+        "EMPTY_CACHE_IN_LOOP",
+    } <= rule_ids
+    assert "model.config.use_cache = False" in patched
+    assert "pin_memory=True" in patched
+    assert "persistent_workers=True" in patched
+    assert "preds.append(logits.detach().cpu())" in patched
+    assert "# [gpudoc] removed per-step torch.cuda.empty_cache()" in patched
+
+    # Second pass must be strictly idempotent (0 fixes)
+    patched2, fixes2, _ = analyze_and_patch_source(patched)
+    assert fixes2 == []
+    assert patched2 == patched

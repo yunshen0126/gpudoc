@@ -21,6 +21,8 @@ def test_server_endpoints_and_token_auth():
             html_body = resp.read().decode("utf-8")
             assert "gpudoc serve" in html_body
             assert '"zh"' in html_body
+            assert "latestStatus" not in html_body
+            assert "LAST_DATA.gpus" in html_body
 
         # Unauthorized API call returns 401
         try:
@@ -35,7 +37,7 @@ def test_server_endpoints_and_token_auth():
             assert resp.status == 200
             health = json.loads(resp.read().decode("utf-8"))
             assert health["status"] == "ok"
-            assert health["version"] == "2.3.0"
+            assert health["version"] == "2.4.0"
 
         with urllib.request.urlopen(f"{base}/api/status?token=secret123") as resp:
             assert resp.status == 200

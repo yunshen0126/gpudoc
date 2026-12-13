@@ -51,6 +51,22 @@ _EVAL_FUNC_HINTS = ("eval", "val", "valid", "test", "infer", "predict", "sample"
 _SCALAR_REDUCTION_CALLS = {"mean", "sum", "std", "var", "min", "max", "norm", "prod"}
 _AUGASSIGN_TARGET_HINTS = ("loss", "err", "acc", "score", "metric", "total", "running", "sum", "val", "train")
 _AUGASSIGN_VAL_HINTS = ("loss", "out", "err", "mean", "sum", "criterion", "pred", "logit")
+_OUTPUT_CACHE_HINTS = (
+    "pred",
+    "preds",
+    "out",
+    "outs",
+    "output",
+    "outputs",
+    "logit",
+    "logits",
+    "feat",
+    "feats",
+    "embed",
+    "embeds",
+    "embedding",
+    "embeddings",
+)
 
 
 @dataclass
@@ -159,8 +175,8 @@ def _is_already_safe_append_arg(arg: ast.AST) -> bool:
     return False
 
 
-def _should_detach_append(call: ast.Call) -> Optional[str]:
-    """Return '.item()' or '.detach()' if `.append(arg)` looks like a tensor/loss leak."""
+def _should_detach_append(call: ast.Call, has_torch: bool = True) -> Optional[tuple[str, str]]:
+    """Return ``(suffix, rule_id)`` if `.append(arg)` looks like a tensor/loss/output leak."""
     if not isinstance(call.func, ast.Attribute) or call.func.attr != "append":
         return None
     if len(call.args) != 1 or call.keywords:
@@ -172,16 +188,85 @@ def _should_detach_append(call: ast.Call) -> Optional[str]:
     container_names = _extract_names(call.func.value)
     arg_names = _extract_names(arg)
     combined = container_names + arg_names
-    if not any(any(hint in tok for hint in _LOSS_OR_METRIC_HINTS) for tok in combined):
+    is_output_cache = has_torch and any(
+        any(hint in tok for hint in _OUTPUT_CACHE_HINTS) for tok in combined
+    )
+    is_loss_or_metric = any(any(hint in tok for hint in _LOSS_OR_METRIC_HINTS) for tok in combined)
+    if not is_loss_or_metric and not is_output_cache:
         return None
 
-    # Scalar reduction or loss variable -> .item(); general tensor -> .detach()
+    # Scalar reduction or loss variable -> .item(); output/feature cache -> .detach().cpu()
     if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute) and arg.func.attr in _SCALAR_REDUCTION_CALLS:
-        return ".item()"
+        return (".item()", "DETACH_LOSS_APPEND")
     if any("loss" in tok or "err" in tok or "acc" in tok or "score" in tok for tok in arg_names):
         if isinstance(arg, (ast.Name, ast.Attribute, ast.Call, ast.BinOp)):
-            return ".item()"
-    return ".detach()"
+            return (".item()", "DETACH_LOSS_APPEND")
+    if is_output_cache and isinstance(arg, (ast.Name, ast.Attribute, ast.Call, ast.BinOp)):
+        return (".detach().cpu()", "DETACH_OUTPUT_APPEND")
+    return (".detach()", "DETACH_LOSS_APPEND")
+
+
+def _scope_sets_use_cache_false(scope_node: ast.AST) -> bool:
+    for sub in ast.walk(scope_node):
+        if isinstance(sub, ast.Assign):
+            if isinstance(sub.value, ast.Constant) and sub.value.value is False:
+                for tgt in sub.targets:
+                    if isinstance(tgt, ast.Attribute) and tgt.attr == "use_cache":
+                        return True
+    return False
+
+
+def _is_empty_cache_call(stmt: ast.stmt) -> bool:
+    if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
+        return False
+    call = stmt.value
+    if call.args or call.keywords:
+        return False
+    return (
+        isinstance(call.func, ast.Attribute)
+        and call.func.attr == "empty_cache"
+        and isinstance(call.func.value, ast.Attribute)
+        and call.func.value.attr == "cuda"
+    )
+
+
+def _collect_empty_cache_in_loops(tree: ast.AST) -> list[ast.stmt]:
+    seen_ids: set[int] = set()
+    found: list[ast.stmt] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.stmt) and id(sub) not in seen_ids and _is_empty_cache_call(sub):
+                    seen_ids.add(id(sub))
+                    found.append(sub)
+    return found
+
+
+def _collect_grad_ckpt_stmts(tree: ast.AST) -> list[tuple[ast.stmt, ast.expr]]:
+    results: list[tuple[ast.stmt, ast.expr]] = []
+    seen_ids: set[int] = set()
+
+    def _visit_scope(scope: ast.AST) -> None:
+        if _scope_sets_use_cache_false(scope):
+            return
+        for sub in ast.walk(scope):
+            if sub is not scope and isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if (
+                isinstance(sub, ast.Expr)
+                and id(sub) not in seen_ids
+                and isinstance(sub.value, ast.Call)
+                and isinstance(sub.value.func, ast.Attribute)
+                and sub.value.func.attr == "gradient_checkpointing_enable"
+            ):
+                seen_ids.add(id(sub))
+                results.append((sub, sub.value.func.value))
+
+    _visit_scope(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _visit_scope(node)
+    return results
 
 
 def _needs_parens_for_method(node: ast.AST) -> bool:
@@ -310,12 +395,14 @@ def analyze_and_patch_source(
     lines, offsets = _build_line_offsets(source)
     has_torch = _module_imports_torch(tree)
     edits: list[_SpanEdit] = []
+    extra_fixes: list[CodeFix] = []
 
     for node in ast.walk(tree):
-        # 1. DETACH_LOSS_APPEND
+        # 1. DETACH_LOSS_APPEND & DETACH_OUTPUT_APPEND
         if isinstance(node, ast.Call):
-            suffix = _should_detach_append(node)
-            if suffix is not None:
+            detach_res = _should_detach_append(node, has_torch=has_torch)
+            if detach_res is not None:
+                suffix, rule_id = detach_res
                 arg = node.args[0]
                 if arg.end_lineno is not None and arg.end_col_offset is not None:
                     start = _ast_pos_to_index(lines, offsets, arg.lineno, arg.col_offset)
@@ -331,12 +418,12 @@ def analyze_and_patch_source(
                             end=end,
                             replacement=after_expr,
                             fix=CodeFix(
-                                rule_id="DETACH_LOSS_APPEND",
+                                rule_id=rule_id,
                                 line_no=arg.lineno,
                                 end_line_no=arg.end_lineno,
                                 before=before_expr,
                                 after=after_expr,
-                                explanation=t("fix_rule_DETACH_LOSS_APPEND", lang=lang),
+                                explanation=t(f"fix_rule_{rule_id}", lang=lang),
                             ),
                         )
                     )
@@ -375,38 +462,63 @@ def analyze_and_patch_source(
                     )
                 )
 
-        # 3. DATALOADER_PIN_MEMORY
+        # 3. DATALOADER_PIN_MEMORY & DATALOADER_PERSISTENT_WORKERS
         if isinstance(node, ast.Call) and node.end_lineno is not None and node.end_col_offset is not None:
             is_dataloader = (
                 (isinstance(node.func, ast.Name) and node.func.id == "DataLoader")
                 or (isinstance(node.func, ast.Attribute) and node.func.attr == "DataLoader")
             )
-            if is_dataloader and not any(kw.arg == "pin_memory" for kw in node.keywords):
-                call_start = _ast_pos_to_index(lines, offsets, node.lineno, node.col_offset)
-                call_end = _ast_pos_to_index(lines, offsets, node.end_lineno, node.end_col_offset)
-                before_call = source[call_start:call_end]
-                if before_call.endswith(")"):
-                    inner = before_call[:-1].rstrip()
-                    if inner.endswith("(") or inner.endswith(","):
-                        insert = "pin_memory=True"
-                    else:
-                        insert = ", pin_memory=True"
-                    after_call = before_call[:-1] + insert + ")"
-                    edits.append(
-                        _SpanEdit(
-                            start=call_start,
-                            end=call_end,
-                            replacement=after_call,
-                            fix=CodeFix(
-                                rule_id="DATALOADER_PIN_MEMORY",
-                                line_no=node.lineno,
-                                end_line_no=node.end_lineno,
-                                before=before_call,
-                                after=after_call,
-                                explanation=t("fix_rule_DATALOADER_PIN_MEMORY", lang=lang),
-                            ),
+            if is_dataloader:
+                need_pin = not any(kw.arg == "pin_memory" for kw in node.keywords)
+                has_persist = any(kw.arg == "persistent_workers" for kw in node.keywords)
+                num_workers_kw = next((kw for kw in node.keywords if kw.arg == "num_workers"), None)
+                has_multi_workers = (
+                    num_workers_kw is not None
+                    and isinstance(num_workers_kw.value, ast.Constant)
+                    and isinstance(num_workers_kw.value.value, int)
+                    and num_workers_kw.value.value > 0
+                )
+                need_persist = has_multi_workers and not has_persist
+                if need_pin or need_persist:
+                    call_start = _ast_pos_to_index(lines, offsets, node.lineno, node.col_offset)
+                    call_end = _ast_pos_to_index(lines, offsets, node.end_lineno, node.end_col_offset)
+                    before_call = source[call_start:call_end]
+                    if before_call.endswith(")"):
+                        add_parts: list[str] = []
+                        if need_pin:
+                            add_parts.append("pin_memory=True")
+                        if need_persist:
+                            add_parts.append("persistent_workers=True")
+                        inner = before_call[:-1].rstrip()
+                        sep = "" if (inner.endswith("(") or inner.endswith(",")) else ", "
+                        after_call = before_call[:-1] + sep + ", ".join(add_parts) + ")"
+                        primary_rule = "DATALOADER_PIN_MEMORY" if need_pin else "DATALOADER_PERSISTENT_WORKERS"
+                        edits.append(
+                            _SpanEdit(
+                                start=call_start,
+                                end=call_end,
+                                replacement=after_call,
+                                fix=CodeFix(
+                                    rule_id=primary_rule,
+                                    line_no=node.lineno,
+                                    end_line_no=node.end_lineno,
+                                    before=before_call,
+                                    after=after_call,
+                                    explanation=t(f"fix_rule_{primary_rule}", lang=lang),
+                                ),
+                            )
                         )
-                    )
+                        if need_pin and need_persist:
+                            extra_fixes.append(
+                                CodeFix(
+                                    rule_id="DATALOADER_PERSISTENT_WORKERS",
+                                    line_no=node.lineno,
+                                    end_line_no=node.end_lineno,
+                                    before=before_call,
+                                    after=after_call,
+                                    explanation=t("fix_rule_DATALOADER_PERSISTENT_WORKERS", lang=lang),
+                                )
+                            )
 
         # 3b. DETACH_LOSS_AUGASSIGN (e.g. total_loss += loss)
         if isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add):
@@ -468,6 +580,65 @@ def analyze_and_patch_source(
                     )
                 )
 
+    # 5. GRAD_CKPT_USE_CACHE & EMPTY_CACHE_IN_LOOP
+    for stmt, obj_expr in _collect_grad_ckpt_stmts(tree):
+        line_idx = stmt.lineno - 1
+        if not (0 <= line_idx < len(lines)) or obj_expr.end_lineno is None or obj_expr.end_col_offset is None:
+            continue
+        o_start = _ast_pos_to_index(lines, offsets, obj_expr.lineno, obj_expr.col_offset)
+        o_end = _ast_pos_to_index(lines, offsets, obj_expr.end_lineno, obj_expr.end_col_offset)
+        obj_src = source[o_start:o_end].strip()
+        if not obj_src or "\n" in obj_src:
+            continue
+        raw_line = lines[line_idx]
+        indent = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
+        insert_pos = offsets[line_idx]
+        cache_line = f"{indent}{obj_src}.config.use_cache = False\n"
+        edits.append(
+            _SpanEdit(
+                start=insert_pos,
+                end=insert_pos,
+                replacement=cache_line,
+                fix=CodeFix(
+                    rule_id="GRAD_CKPT_USE_CACHE",
+                    line_no=stmt.lineno,
+                    end_line_no=stmt.lineno,
+                    before=raw_line.strip(),
+                    after=f"{obj_src}.config.use_cache = False",
+                    explanation=t("fix_rule_GRAD_CKPT_USE_CACHE", lang=lang),
+                ),
+            )
+        )
+
+    for stmt in _collect_empty_cache_in_loops(tree):
+        if stmt.end_lineno is None:
+            continue
+        s_idx = stmt.lineno - 1
+        e_idx = stmt.end_lineno - 1
+        if not (0 <= s_idx == e_idx < len(lines)):
+            continue
+        raw_line = lines[s_idx]
+        indent = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
+        start = offsets[s_idx]
+        end = offsets[s_idx] + len(raw_line)
+        nl = "\n" if raw_line.endswith("\n") else ""
+        comment_line = f"{indent}# [gpudoc] removed per-step torch.cuda.empty_cache() (hurts speed without lowering peak VRAM){nl}"
+        edits.append(
+            _SpanEdit(
+                start=start,
+                end=end,
+                replacement=comment_line,
+                fix=CodeFix(
+                    rule_id="EMPTY_CACHE_IN_LOOP",
+                    line_no=stmt.lineno,
+                    end_line_no=stmt.end_lineno,
+                    before=raw_line.strip(),
+                    after=comment_line.strip(),
+                    explanation=t("fix_rule_EMPTY_CACHE_IN_LOOP", lang=lang),
+                ),
+            )
+        )
+
     patched, pass1_fixes = _apply_span_edits(source, edits)
 
     # Pass 2: EVAL_LOOP_NO_GRAD on mixed train+eval functions (run after inline edits so offsets never collide)
@@ -514,7 +685,7 @@ def analyze_and_patch_source(
         if loop_edits:
             patched, pass2_fixes = _apply_span_edits(patched, loop_edits)
 
-    all_fixes = pass1_fixes + pass2_fixes
+    all_fixes = pass1_fixes + extra_fixes + pass2_fixes
     if not all_fixes:
         return source, [], ""
 

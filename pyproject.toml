@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gpudoc"
-version = "2.3.0"
+version = "2.4.0"
 description = "GPU & VRAM doctor for consumer GPUs to multi-GPU servers: Windows/Linux per-process VRAM, PyTorch OOM line coroner, AST fixer, LLM sizing, and MCP server."
 readme = "README.md"
 requires-python = ">=3.10"

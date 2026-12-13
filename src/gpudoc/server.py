@@ -175,14 +175,14 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
       </div>
       <div class="calc-row">
-        <input id="model-input" class="input" type="text" value="qwen2.5-7b" aria-label="Model name or HuggingFace ID" placeholder="qwen2.5-7b or org/model…" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter') runCanCheck()" />
+        <input id="model-input" class="input" type="text" value="qwen3-8b" aria-label="Model name or HuggingFace ID" placeholder="qwen3-8b or org/model…" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter') runCanCheck()" />
         <button id="btn-check" class="btn primary" onclick="runCanCheck()">Check</button>
       </div>
       <div class="chips">
-        <button class="chip" onclick="pickModel('qwen2.5-7b')">qwen2.5-7b</button>
+        <button class="chip" onclick="pickModel('qwen3-8b')">qwen3-8b</button>
         <button class="chip" onclick="pickModel('deepseek-r1-14b')">deepseek-r1-14b</button>
-        <button class="chip" onclick="pickModel('llama3.1-8b')">llama3.1-8b</button>
-        <button class="chip" onclick="pickModel('qwen2.5-32b')">qwen2.5-32b</button>
+        <button class="chip" onclick="pickModel('gemma3-12b')">gemma3-12b</button>
+        <button class="chip" onclick="pickModel('qwen3-30b-a3b')">qwen3-30b-a3b</button>
       </div>
       <div id="can-result"></div>
     </section>
@@ -461,10 +461,12 @@ async function runCanCheck() {
   const box = document.getElementById("can-result");
   if (!m) return;
   try {
-    let extra = "";
-    const curGpu = latestStatus && Array.isArray(latestStatus.gpus) ? latestStatus.gpus.find(g => String((g.device || {}).index) === String(activeGpu)) : null;
-    if (!curGpu || !curGpu.device || Number(curGpu.device.total_mb || 0) <= 0) {
-      extra = "&vram_gb=12";
+    const sel = document.getElementById("gpu-select");
+    const activeIdx = (sel && sel.value) ? sel.value : "0";
+    let extra = `&device=${encodeURIComponent(activeIdx)}`;
+    const curGpu = (LAST_DATA && Array.isArray(LAST_DATA.gpus)) ? LAST_DATA.gpus.find(g => String((g.device || {}).index ?? 0) === String(activeIdx)) : null;
+    if (LAST_DATA && (!curGpu || !curGpu.device || Number(curGpu.device.total_mb || 0) <= 0)) {
+      extra += "&vram_gb=12";
     }
     const res = await fetch(apiUrl(`/api/can?model=${encodeURIComponent(m)}&offline=1${extra}`), {headers: apiHeaders()});
     const data = await res.json();
@@ -482,8 +484,7 @@ async function runCanCheck() {
   }
 }
 applyI18n();
-refreshStatus();
-runCanCheck();
+refreshStatus().then(() => runCanCheck());
 setInterval(refreshStatus, 1500);
 </script>
 </body>

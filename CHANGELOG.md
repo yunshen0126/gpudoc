@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.4.0 — 2026-12-14
+- **2026 Model Catalog & Multimodal `config.json` Support**:
+  - Added Qwen3 (`4B`, `8B`, `14B`, `32B`, `30B-A3B`), Gemma-3 (`4B`, `12B`, `27B`), DeepSeek-R1-0528-Qwen3-8B, DeepSeek-V3, and Wan2.1-14B presets + aliases in `estimator.py`, and updated `gpudoc serve` quick-select chips.
+  - Added nested `text_config` extraction in `spec_from_hf_config` for multimodal HuggingFace configs (e.g., Gemma-3, Qwen-VL, Llama-4).
+- **4 New PyTorch AST Fix Rules in `gpudoc fix`** (now 9 idempotent rules):
+  - `GRAD_CKPT_USE_CACHE`: sets `model.config.use_cache = False` before `gradient_checkpointing_enable()`.
+  - `EMPTY_CACHE_IN_LOOP`: removes per-step `torch.cuda.empty_cache()` calls inside loops.
+  - `DATALOADER_PERSISTENT_WORKERS`: adds `persistent_workers=True` when `num_workers > 0`.
+  - `DETACH_OUTPUT_APPEND`: rewrites live model output/logit/feature `.append(tensor)` calls to `.detach().cpu()`.
+- **Web Cockpit Bugfix & Real Assets**:
+  - Fixed a `ReferenceError` (`latestStatus` -> `LAST_DATA`) and initial fetch race condition in `gpudoc serve`'s built-in Instant Model Fit card.
+  - Added real RTX 3060 12GB empirical accuracy benchmarks, real browser screenshots (`assets/web_cockpit.png`, `assets/trace_microscope.png`), and `.github/ISSUE_TEMPLATE/hardware_report.md`.
+
 ## v2.3.0 — 2026-12-13
 - **Multi-Vendor GPU Adaptation**:
   - Added Linux AMD ROCm adapter (`rocm-smi --json` parser + `HIP_VISIBLE_DEVICES` / `ROCR_VISIBLE_DEVICES` index mapping).

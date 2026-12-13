@@ -10,13 +10,13 @@
 
 ![gpudoc demo](assets/demo.gif)
 
-写这个工具主要是受够了三件事：Windows 上 `nvidia-smi` 的进程列表整排都是 `N/A`，看不出谁占了显存；PyTorch 报 `CUDA out of memory` 只把堆栈停在 `torch.nn` 内部，不告诉你哪一行在漏计算图；每次本地跑 7B/14B 模型或微调还要先下载几十 GB 权重、爆了再重调。
+写这个工具主要是受够了三件事：Windows 上 `nvidia-smi` 的进程列表整排都是 `N/A`，看不出谁占了显存；PyTorch 报 `CUDA out of memory` 只把堆栈停在 `torch.nn` 内部，不告诉你哪一行在漏计算图；每次本地跑 8B/14B/32B 模型或微调还要先下载几十 GB 权重、爆了再重调。
 
 ## 能做什么
 
 - **抓出真实进程显存占用**：在 Windows 下读取 PDH 性能计数器（直接显示每个进程的独占显存和共享内存溢出，识别动态壁纸、浏览器和远控推流软件），在 Linux 多卡服务器上标出挂起不释放显存的僵尸计算进程。
-- **OOM 源码行号定位 + AST 自动修复**：不改训练脚本就能通过 `gpudoc run` 在爆显存瞬间抓出持张量最多的 `file.py:line`；用 `gpudoc fix` 扫描单文件或整个源码目录，修复忘记 `.item()`、验证循环缺 `torch.no_grad()` 等常见漏显存写法，并支持 `--verify` 修复前后实机对比。
-- **不下载权重先算显存并出启动命令**：读取内置模型表或约 2 KB 的 `config.json`（`gpudoc can` / `gpudoc launch`），直接算出 FP16 / INT8 / Q4 / LoRA / QLoRA 的占用与安全上下文长度，输出可复制的 Ollama、`llama-server`（含 `-ngl` 分层卸载）和 vLLM 命令。
+- **OOM 源码行号定位 + 9 条 PyTorch AST 自动修复**：不改训练脚本就能通过 `gpudoc run` 在爆显存瞬间抓出持张量最多的 `file.py:line`；用 `gpudoc fix` 扫描单文件或整个源码目录，修复忘记 `.item()`、收集输出张量未 `.detach().cpu()`、评估循环缺 `inference_mode()`、`gradient_checkpointing_enable()` 未关 `use_cache`、循环里滥调 `torch.cuda.empty_cache()`、`DataLoader` 缺 `pin_memory`/`persistent_workers` 等常见坑，并支持 `--verify` 修复前后实机对比。
+- **不下载权重先算显存并出启动命令**：内置 Qwen3（4B–32B / 30B-A3B）、Qwen2.5、Gemma-3（4B–27B）、DeepSeek-R1/V3、Llama-3.x、FLUX.1、Wan2.1，也支持读取约 2 KB 的 HuggingFace `config.json`（含多模态 `text_config`），直接算出各精度显存占用与可复制的 Ollama / `llama-server` / vLLM 启动命令。
 - **实时监控、Web 面板与防爆护航**：内置全屏终端面板（`gpudoc ui`）、多卡 Web 实时仪表盘（`gpudoc serve`）、单文件离线 HTML 显存时间线显微镜（`gpudoc run --trace`），以及防爆清场和飞书/钉钉/企业微信/Discord 告警（`gpudoc run --shield`）。
 - **接入 AI 编程助手**：运行 `gpudoc mcp` 启动原生 stdio MCP 服务，让 Cursor、Claude Code 或 Antigravity 在跑命令前先读取真机显存。
 
@@ -50,16 +50,18 @@ gpudoc run train.py            # 零侵入运行脚本，爆显存自动抓源�
 gpudoc run --trace train.py    # 导出单文件离线交互式 HTML 显存时间线
 gpudoc fix src/                # 递归审计整个目录的 OOM 隐患（默认仅预览 diff）
 gpudoc fix train.py --verify   # 自动打补丁（保留 .bak 备份）并在真机复跑对比
-gpudoc can qwen2.5-7b          # 0 下载估算模型显存与最大安全上下文
-gpudoc launch qwen2.5-7b       # 按当前空闲显存生成 Ollama / llama-server / vLLM 启动命令
+gpudoc can qwen3-8b            # 0 下载估算模型显存与最大安全上下文
+gpudoc launch qwen3-8b         # 按当前空闲显存生成 Ollama / llama-server / vLLM 启动命令
 gpudoc bench --quick           # 实测 GEMM 算力、显存带宽与 PCIe 传输速度
 gpudoc fit --preset resnet50   # 二分查找 FP32 / FP16 / BF16 / 梯度检查点的最大安全 Batch
 ```
 
-## 实机效果（RTX 3060 12GB）
+## 真机界面截图与实测数据（RTX 3060 12GB）
 
-不修改代码，直接用 `gpudoc run` 运行存在计算图泄漏的 `examples/leaky_oom_demo.py`：
+### 1. 多卡 Web 实时仪表盘（`gpudoc serve`）
+![gpudoc Web 仪表盘](assets/web_cockpit.png)
 
+### 2. OOM 验尸官与显存时间线显微镜（`gpudoc run --trace examples/leaky_oom_demo.py`）
 ```text
 OOM 显存验尸官 — 案发现场精准定位
 疑似计算图持续泄漏（同一行代码反复累积张量/未调 .item()）
@@ -72,18 +74,21 @@ OOM 显存验尸官 — 案发现场精准定位
           23 |         # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!
           24 |         loss_history.append(loss)
 ```
+![gpudoc 显存显微镜](assets/trace_microscope.png)
 
-接着执行 `gpudoc fix examples/leaky_oom_demo.py --verify`，会自动把第 24 行修成 `loss_history.append(loss.item())`，实机复跑验证从 `3414 MiB OOM` 变成 `1398 MiB` 顺利跑完。
+运行 `gpudoc fix examples/leaky_oom_demo.py --verify` 后，会自动把第 24 行修成 `loss_history.append(loss.item())`，实机复跑从 `3414 MiB OOM` 变成 `1398 MiB` 顺利跑通。离线 HTML 示例见 [`assets/trace_demo.html`](assets/trace_demo.html)。
 
-0 下载大模型显存评估卡片（`gpudoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`）：
+### 3. 预估显存 vs 真机 CUDA 实测对比（RTX 3060 12GB，Windows 11，PyTorch 2.5.1）
+
+| 测试场景 | 真机 CUDA 实际预留显存 | `gpudoc` 输出 | 差值与原因说明 |
+| :--- | :---: | :---: | :--- |
+| **GPT-2-Small FP16** (`0.124B`, seq `1024`) | `0.29 GB`（纯权重 + KV） | `0.98 GB`（`can` 预估） | 预留了约 `0.69 GB` CUDA 上下文与推理运行时安全余量 |
+| **Qwen2.5-1.5B FP16** (`1.54B`, seq `2048`) | `2.95 GB`（纯权重 + KV） | `3.86 GB`（`can` 预估） | 预留了约 `0.91 GB` 运行时与激活缓冲（防卡边爆显存） |
+| **Qwen2.5-3B FP16** (`3.09B`, seq `2048`) | `5.85 GB`（纯权重 + KV） | `6.98 GB`（`can` 预估） | 预留了约 `1.13 GB` 运行时与推理峰值安全缓冲 |
+| **ResNet50 训练** (`batch=64`, FP32 -> AMP FP16) | `6390 MiB` -> `3322 MiB` | `188.5/s` -> `343.8/s` | `gpudoc fit` 实机寻优对比（提速 `1.82x`，显存降 `48%`） |
 
 ![Can I Run Qwen2.5-7B](assets/can_i_run_qwen7b.svg)
-
-PyTorch Batch 与混合精度实测对比（`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`）：
-
 ![Fit ResNet50](assets/fit_resnet50.svg)
-
-交互式显存时间线报告示例见 [`assets/trace_demo.html`](assets/trace_demo.html)（下载后用浏览器直接离线打开）。
 
 ## 硬件兼容性与说明
 
@@ -101,7 +106,7 @@ PyTorch Batch 与混合精度实测对比（`gpudoc fit --preset resnet50 --max-
 使用边界与注意事项：
 - **不改驱动、不刷 BIOS、不加载内核模块**：纯用户态 Python 工具，不会对系统底层稳定性带来风险。
 - **默认只读预览**：`scan`、`watch`、`can`、`launch` 以及不带 `--apply` 的 `fix` 都不会改动文件或杀进程；`fix --apply` 修改前会自动生成 `.bak` 备份文件。
-- **验证说明**：NVIDIA Windows 11 真机（RTX 3060 12GB）和无卡 CI 均已完成全量测试；AMD ROCm、Intel XPU、Apple Silicon 的读取解析目前通过单元模拟测试验证，欢迎对应真机用户提 Issue 反馈。
+- **验证说明**：NVIDIA Windows 11 真机（RTX 3060 12GB）和无卡 CI 均已完成全量测试；AMD ROCm、Intel XPU、Apple Silicon 的读取解析目前通过单元模拟测试验证，欢迎用对应真机跑一遍并通过 [硬件兼容性反馈模板](.github/ISSUE_TEMPLATE/hardware_report.md) 提交测试输出。
 
 ## 接入 MCP（Cursor / Claude Code / Antigravity）
 

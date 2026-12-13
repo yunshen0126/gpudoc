@@ -19,7 +19,7 @@ from gpudoc.scanner import (
 )
 from gpudoc.watcher import HostContender, SlowdownFinding, WatchReport, WatchSample, watch_gpu
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 
 _LAZY_BENCH = {"HardwareBenchmark", "PrecisionBench", "run_benchmark"}
 _LAZY_PROF = {

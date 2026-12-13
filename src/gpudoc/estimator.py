@@ -96,17 +96,28 @@ BUILTIN_MODELS: dict[str, ModelArchSpec] = {
     "qwen2.5-7b": ModelArchSpec("Qwen2.5-7B", 7.62, 28, 3584, 28, 4, 18944, 152064, 131072, ollama_tag="qwen2.5:7b"),
     "qwen2.5-14b": ModelArchSpec("Qwen2.5-14B", 14.77, 48, 5120, 40, 8, 13824, 152064, 131072, ollama_tag="qwen2.5:14b"),
     "qwen2.5-32b": ModelArchSpec("Qwen2.5-32B", 32.76, 64, 5120, 40, 8, 27648, 152064, 131072, ollama_tag="qwen2.5:32b"),
+    "qwen3-4b": ModelArchSpec("Qwen3-4B", 4.02, 36, 2560, 32, 8, 9728, 151936, 40960, ollama_tag="qwen3:4b"),
+    "qwen3-8b": ModelArchSpec("Qwen3-8B", 8.19, 36, 4096, 32, 8, 12288, 151936, 40960, ollama_tag="qwen3:8b"),
+    "qwen3-14b": ModelArchSpec("Qwen3-14B", 14.8, 40, 5120, 40, 8, 17408, 151936, 40960, ollama_tag="qwen3:14b"),
+    "qwen3-32b": ModelArchSpec("Qwen3-32B", 32.8, 64, 5120, 64, 8, 25600, 151936, 40960, ollama_tag="qwen3:32b"),
+    "qwen3-30b-a3b": ModelArchSpec("Qwen3-30B-A3B", 30.5, 48, 2048, 32, 4, 6144, 151936, 40960, ollama_tag="qwen3:30b"),
     "llama3.2-3b": ModelArchSpec("Llama-3.2-3B", 3.21, 28, 3072, 24, 8, 8192, 128256, 131072, ollama_tag="llama3.2:3b"),
     "llama3.1-8b": ModelArchSpec("Llama-3.1-8B", 8.03, 32, 4096, 32, 8, 14336, 128256, 131072, ollama_tag="llama3.1:8b"),
     "llama3.1-70b": ModelArchSpec("Llama-3.1-70B", 70.55, 80, 8192, 64, 8, 28672, 128256, 131072, ollama_tag="llama3.1:70b"),
     "deepseek-r1-7b": ModelArchSpec("DeepSeek-R1-Distill-Qwen-7B", 7.62, 28, 3584, 28, 4, 18944, 152064, 131072, ollama_tag="deepseek-r1:7b"),
+    "deepseek-r1-8b": ModelArchSpec("DeepSeek-R1-0528-Qwen3-8B", 8.19, 36, 4096, 32, 8, 12288, 151936, 65536, ollama_tag="deepseek-r1:8b"),
     "deepseek-r1-14b": ModelArchSpec("DeepSeek-R1-Distill-Qwen-14B", 14.77, 48, 5120, 40, 8, 13824, 152064, 131072, ollama_tag="deepseek-r1:14b"),
     "deepseek-r1-32b": ModelArchSpec("DeepSeek-R1-Distill-Qwen-32B", 32.76, 64, 5120, 40, 8, 27648, 152064, 131072, ollama_tag="deepseek-r1:32b"),
+    "deepseek-v3": ModelArchSpec("DeepSeek-V3 (671B MoE)", 671.0, 61, 7168, 128, 8, 18432, 129280, 131072, ollama_tag="deepseek-v3"),
     "mistral-7b": ModelArchSpec("Mistral-7B-v0.3", 7.25, 32, 4096, 32, 8, 14336, 32768, 32768, ollama_tag="mistral:7b"),
     "gemma2-9b": ModelArchSpec("Gemma-2-9B", 9.24, 42, 3584, 16, 8, 14336, 256000, 8192, ollama_tag="gemma2:9b"),
+    "gemma3-4b": ModelArchSpec("Gemma-3-4B", 4.3, 34, 2560, 8, 4, 10240, 262208, 131072, ollama_tag="gemma3:4b"),
+    "gemma3-12b": ModelArchSpec("Gemma-3-12B", 12.2, 48, 3840, 16, 8, 15360, 262208, 131072, ollama_tag="gemma3:12b"),
+    "gemma3-27b": ModelArchSpec("Gemma-3-27B", 27.4, 62, 5376, 32, 16, 21504, 262208, 131072, ollama_tag="gemma3:27b"),
     "gpt2-small": ModelArchSpec("GPT-2-Small", 0.124, 12, 768, 12, 12, 3072, 50257, 1024),
     "sdxl": ModelArchSpec("Stable-Diffusion-XL", 3.5, 0, 2048, 0, 0, 0, 0, 77, arch_type="diffusion"),
     "flux.1-dev": ModelArchSpec("FLUX.1-dev", 12.0, 0, 4096, 0, 0, 0, 0, 512, arch_type="diffusion"),
+    "wan2.1-14b": ModelArchSpec("Wan2.1-T2V-14B", 14.0, 0, 5120, 0, 0, 0, 0, 512, arch_type="diffusion"),
     "whisper-large-v3": ModelArchSpec("Whisper-large-v3", 1.55, 32, 1280, 20, 20, 5120, 51866, 1500, arch_type="audio"),
 }
 
@@ -116,14 +127,32 @@ _ALIASES = {
     "qwen2.5:32b": "qwen2.5-32b",
     "qwen2.5:3b": "qwen2.5-3b",
     "qwen2.5:1.5b": "qwen2.5-1.5b",
+    "qwen3:4b": "qwen3-4b",
+    "qwen3:8b": "qwen3-8b",
+    "qwen3:14b": "qwen3-14b",
+    "qwen3:32b": "qwen3-32b",
+    "qwen3:30b": "qwen3-30b-a3b",
+    "qwen/qwen3-8b": "qwen3-8b",
+    "qwen/qwen3-14b": "qwen3-14b",
+    "qwen/qwen3-32b": "qwen3-32b",
+    "qwen/qwen3-30b-a3b": "qwen3-30b-a3b",
     "qwen/qwen2.5-7b-instruct": "qwen2.5-7b",
     "qwen/qwen2.5-7b": "qwen2.5-7b",
     "qwen/qwen2.5-14b-instruct": "qwen2.5-14b",
     "llama3.1:8b": "llama3.1-8b",
     "meta-llama/llama-3.1-8b-instruct": "llama3.1-8b",
     "deepseek-r1:7b": "deepseek-r1-7b",
+    "deepseek-r1:8b": "deepseek-r1-8b",
     "deepseek-r1:14b": "deepseek-r1-14b",
     "deepseek-r1:32b": "deepseek-r1-32b",
+    "deepseek-ai/deepseek-v3": "deepseek-v3",
+    "gemma3:4b": "gemma3-4b",
+    "gemma3:12b": "gemma3-12b",
+    "gemma3:27b": "gemma3-27b",
+    "google/gemma-3-4b-it": "gemma3-4b",
+    "google/gemma-3-12b-it": "gemma3-12b",
+    "google/gemma-3-27b-it": "gemma3-27b",
+    "wan2.1": "wan2.1-14b",
     "flux": "flux.1-dev",
     "flux1-dev": "flux.1-dev",
     "whisper": "whisper-large-v3",
@@ -132,6 +161,8 @@ _ALIASES = {
 
 def spec_from_hf_config(name: str, cfg: dict, source: str = "hf_config") -> ModelArchSpec:
     """Compute parameter count and GQA architecture from a HuggingFace ``config.json``."""
+    if isinstance(cfg.get("text_config"), dict):
+        cfg = {**cfg, **cfg["text_config"]}
     hidden = int(cfg.get("hidden_size") or cfg.get("n_embd") or cfg.get("d_model") or 4096)
     layers = int(cfg.get("num_hidden_layers") or cfg.get("n_layer") or cfg.get("num_layers") or 32)
     heads = int(cfg.get("num_attention_heads") or cfg.get("n_head") or 32)
@@ -172,7 +203,7 @@ def _match_builtin(query: str) -> Optional[ModelArchSpec]:
     if key in _ALIASES:
         return BUILTIN_MODELS[_ALIASES[key]]
     norm = key.replace(":", "-").replace("_", "-").replace("/", "-")
-    for bkey, spec in BUILTIN_MODELS.items():
+    for bkey, spec in sorted(BUILTIN_MODELS.items(), key=lambda kv: len(kv[0]), reverse=True):
         if norm == bkey or bkey in norm:
             return spec
     return None
