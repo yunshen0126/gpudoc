@@ -4,6 +4,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+try:
+    from gpudoc import __version__ as _GPUDOC_VERSION
+except Exception:
+    _GPUDOC_VERSION = "2.3.0"
+
 W, H = 960, 560
 BG = (13, 17, 23)
 CHROME = (22, 27, 34)
@@ -46,7 +51,7 @@ def _draw_window(step_label: str, cmd_text: str, lines: list[tuple[tuple[int, in
         cx = 34 + idx * 20
         draw.ellipse([(cx - 6, 25), (cx + 6, 37)], fill=col)
 
-    draw.text((112, 22), f"gpudoc v2.2.0  —  {step_label}", font=FONT_SMALL, fill=MUTED)
+    draw.text((112, 22), f"gpudoc v{_GPUDOC_VERSION}  —  {step_label}", font=FONT_SMALL, fill=MUTED)
 
     # Prompt line
     y = 70

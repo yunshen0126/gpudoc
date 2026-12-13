@@ -1065,6 +1065,13 @@ def get_process_vram(
     return items
 
 
+def cap_reclaimable_mb(raw_mb: float, device_used_mb: float) -> float:
+    """Clamp estimated reclaimable VRAM to actual physical GPU used VRAM when known."""
+    if device_used_mb > 0.0:
+        return round(min(max(0.0, raw_mb), device_used_mb), 1)
+    return round(max(0.0, raw_mb), 1)
+
+
 def build_scan_tips(device: GpuDeviceInfo, processes: list[ProcessVramInfo]) -> list[str]:
     """Generate concise, hardware-aware tips from the current VRAM scan."""
     tips: list[str] = []
@@ -1078,16 +1085,19 @@ def build_scan_tips(device: GpuDeviceInfo, processes: list[ProcessVramInfo]) -> 
     reclaim_high = [p for p in processes if p.category == "reclaimable_high"]
     reclaim_app = [p for p in processes if p.category == "reclaimable_app"]
 
+    total_h = 0.0
     if reclaim_high:
         names = ", ".join(sorted({p.name for p in reclaim_high})[:4])
-        total_h = sum(p.dedicated_mb for p in reclaim_high)
+        total_h = cap_reclaimable_mb(sum(p.dedicated_mb for p in reclaim_high), device.used_mb)
         tips.append(
             f"High-priority VRAM assassins detected ({names}, {total_h:.0f} MB direct); "
             "pausing Wallpaper Engine / overlays also drops dwm.exe overhead."
         )
 
     if reclaim_app:
-        total_a = sum(p.dedicated_mb for p in reclaim_app)
+        raw_a = sum(p.dedicated_mb for p in reclaim_app)
+        app_cap = max(0.0, device.used_mb - total_h) if device.used_mb > 0.0 else 0.0
+        total_a = cap_reclaimable_mb(raw_a, app_cap) if device.used_mb > 0.0 else round(raw_a, 1)
         if total_a >= 100.0:
             names = ", ".join(sorted({p.name for p in reclaim_app})[:4])
             tips.append(
@@ -1126,9 +1136,11 @@ def scan_gpu(device_index: int = 0) -> ScanReport:
         device_index=device_index,
         gpu_utilization_pct=device.utilization_pct,
     )
-    reclaimable_mb = round(sum(p.dedicated_mb for p in processes if p.reclaimable), 1)
-    reclaimable_high_mb = round(
-        sum(p.dedicated_mb for p in processes if p.category == "reclaimable_high"), 1
+    reclaimable_mb = cap_reclaimable_mb(
+        sum(p.dedicated_mb for p in processes if p.reclaimable), device.used_mb
+    )
+    reclaimable_high_mb = cap_reclaimable_mb(
+        sum(p.dedicated_mb for p in processes if p.category == "reclaimable_high"), device.used_mb
     )
     total_shared_mb = round(sum(p.shared_mb for p in processes), 1)
     tips = build_scan_tips(device, processes)

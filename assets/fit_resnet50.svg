@@ -38,5 +38,5 @@
 <rect x="270" y="317" width="290" height="14" rx="4" fill="#21262d"/>
 <rect x="270" y="317" width="264.4" height="14" rx="4" fill="#58a6ff"/>
 <text x="818" y="329" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="12.5" fill="#e6edf3">batch=128  |  280.8 /s  |  6668 MiB</text>
-<text x="836" y="420" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="11" fill="#8b949e">powered by gpudoc v1.0</text>
+<text x="836" y="420" text-anchor="end" font-family="'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif" font-size="11" fill="#8b949e">powered by gpudoc v2.3.0</text>
 </svg>

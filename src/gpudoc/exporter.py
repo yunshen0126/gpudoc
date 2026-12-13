@@ -25,6 +25,8 @@ _FONT = "'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif"
 
 
 def _svg_shell(width: int, height: int, body: str) -> str:
+    from gpudoc import __version__
+
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}">\n'
@@ -33,7 +35,7 @@ def _svg_shell(width: int, height: int, body: str) -> str:
         f'fill="none" stroke="{_BORDER}" stroke-width="1.5"/>\n'
         f"{body}\n"
         f'<text x="{width - 24}" y="{height - 14}" text-anchor="end" '
-        f'font-family="{_FONT}" font-size="11" fill="{_MUTED}">powered by gpudoc v1.0</text>\n'
+        f'font-family="{_FONT}" font-size="11" fill="{_MUTED}">powered by gpudoc v{escape(__version__)}</text>\n'
         "</svg>\n"
     )
 

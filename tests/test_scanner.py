@@ -1,5 +1,7 @@
 """Tests for gpudoc.scanner."""
 
+from unittest.mock import patch
+
 from gpudoc.scanner import (
     GpuDeviceInfo,
     ProcessVramInfo,
@@ -8,6 +10,7 @@ from gpudoc.scanner import (
     classify_process,
     is_suspected_zombie,
     parse_pdh_instance_name,
+    scan_gpu,
 )
 
 
@@ -108,3 +111,39 @@ def test_build_scan_tips_detects_assassins_and_spill():
     joined = " ".join(tips)
     assert "wallpaper64.exe" in joined
     assert "WDDM Shared GPU Memory" in joined
+
+
+def test_scan_gpu_caps_wddm_overcommitted_reclaimable_mb():
+    dev = GpuDeviceInfo(0, "RTX 3060", 12288.0, 1192.0, 11096.0, utilization_pct=5.0, driver_model="WDDM")
+    procs = [
+        ProcessVramInfo(
+            pid=7064,
+            name="GameViewerServer.exe",
+            dedicated_mb=8260.3,
+            shared_mb=0.0,
+            category="reclaimable_app",
+            hint="remote",
+            reclaimable=True,
+        ),
+        ProcessVramInfo(
+            pid=9912,
+            name="wallpaper64.exe",
+            dedicated_mb=88.9,
+            shared_mb=0.6,
+            category="reclaimable_high",
+            hint="wallpaper",
+            reclaimable=True,
+        ),
+    ]
+    with (
+        patch("gpudoc.scanner.get_gpu_count", return_value=1),
+        patch("gpudoc.scanner.get_gpu_info", return_value=dev),
+        patch("gpudoc.scanner.get_process_vram", return_value=procs),
+    ):
+        rep = scan_gpu(0)
+        assert rep.reclaimable_mb <= rep.device.used_mb
+        assert rep.reclaimable_mb == 1192.0
+        assert rep.reclaimable_high_mb == 88.9
+        tips_text = " ".join(rep.tips)
+        assert "8260" not in tips_text
+        assert "9074" not in tips_text

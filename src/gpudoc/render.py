@@ -10,7 +10,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from gpudoc.i18n import get_process_hint, t
-from gpudoc.scanner import ScanReport, group_processes
+from gpudoc.scanner import ScanReport, cap_reclaimable_mb, group_processes
 from gpudoc.watcher import WatchReport, WatchSample
 
 if TYPE_CHECKING:
@@ -77,15 +77,18 @@ def _localized_scan_tips(report: ScanReport, lang: str) -> list[str]:
         items = ", ".join(f"PID {p.pid} ({p.dedicated_mb:.0f} MB)" for p in zombies[:3])
         tips.append(t("tip_zombie", lang, items=items))
 
+    total_h = 0.0
     reclaim_high = [p for p in report.processes if p.category == "reclaimable_high"]
     if reclaim_high:
         names = ", ".join(sorted({p.name for p in reclaim_high})[:4])
-        total_h = sum(p.dedicated_mb for p in reclaim_high)
+        total_h = cap_reclaimable_mb(sum(p.dedicated_mb for p in reclaim_high), report.device.used_mb)
         tips.append(t("tip_assassin", lang, names=names, mb=total_h))
 
     reclaim_app = [p for p in report.processes if p.category == "reclaimable_app"]
     if reclaim_app:
-        total_a = sum(p.dedicated_mb for p in reclaim_app)
+        raw_a = sum(p.dedicated_mb for p in reclaim_app)
+        app_cap = max(0.0, report.device.used_mb - total_h) if report.device.used_mb > 0.0 else 0.0
+        total_a = cap_reclaimable_mb(raw_a, app_cap) if report.device.used_mb > 0.0 else round(raw_a, 1)
         if total_a >= 100.0:
             names = ", ".join(sorted({p.name for p in reclaim_app})[:4])
             tips.append(t("tip_app", lang, names=names, mb=total_a))
@@ -164,6 +167,8 @@ def render_scan(
             pid_col = f"x{grp.count}" if grp.count > 1 else str(grp.pids[0])
             name_col = f"{grp.name} (x{grp.count})" if grp.count > 1 else grp.name
             note = get_process_hint(grp.name, grp.category, grp.hint, grp.dedicated_mb, grp.suspected_zombie, lang)
+            if report.device.used_mb > 0 and grp.dedicated_mb > report.device.used_mb:
+                note += "（WDDM 虚拟提交值）" if lang == "zh" else " (WDDM virtual commit)"
             table.add_row(
                 pid_col,
                 name_col,
@@ -187,6 +192,8 @@ def render_scan(
                 note = get_process_hint(
                     proc.name, proc.category, proc.hint, proc.dedicated_mb, proc.suspected_zombie, lang
                 )
+            if report.device.used_mb > 0 and proc.dedicated_mb > report.device.used_mb:
+                note += "（WDDM 虚拟提交值）" if lang == "zh" else " (WDDM virtual commit)"
             row = [str(proc.pid)]
             if show_cmd:
                 row.append(proc.username or "-")
@@ -620,14 +627,15 @@ def render_can_i_run(report: "CanIRunReport", console: Console, lang: str = "zh"
         header += f"\n[bold cyan]{t('cir_max_ctx', lang, ctx=report.max_q4_context)}[/]"
     console.print(Panel(header, title=t("cir_title", lang), border_style="cyan"))
 
-    table = Table(title=t("cir_table_title", lang), expand=True)
-    table.add_column(t("cir_col_mode", lang), style="bold", min_width=12, ratio=2, overflow="fold")
+    pad = (0, 0) if console.width <= 92 else (0, 1)
+    table = Table(title=t("cir_table_title", lang), expand=True, padding=pad)
+    table.add_column(t("cir_col_mode", lang), style="bold", min_width=10, ratio=2, overflow="fold")
     table.add_column(t("cir_col_quant", lang), no_wrap=True)
     table.add_column(t("cir_col_weights", lang), justify="right", no_wrap=True)
     table.add_column(t("cir_col_state", lang), justify="right", no_wrap=True)
     table.add_column(t("cir_col_total", lang), justify="right", no_wrap=True)
     table.add_column(t("cir_col_status", lang), justify="center", no_wrap=True)
-    table.add_column(t("cir_col_note", lang), style="dim", min_width=14, ratio=2, overflow="fold")
+    table.add_column(t("cir_col_note", lang), style="dim", min_width=16, ratio=2, overflow="fold")
 
     for s in report.scenarios:
         if s.status == "OK":

@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
-    {name = "Tian Zhongyu", email = "1244020255@users.noreply.github.com"},
+    {name = "Tian Zhongyu", email = "TianZhongyu@users.noreply.github.com"},
 ]
 keywords = ["gpu", "vram", "pytorch", "cuda", "rocm", "amd", "apple-silicon", "intel-arc", "oom", "mcp", "llm", "nvidia", "profiler", "cli"]
 classifiers = [
