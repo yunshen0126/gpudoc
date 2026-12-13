@@ -170,6 +170,7 @@ def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
     if name == "gpudoc_fix_preview":
         from dataclasses import asdict
+
         from gpudoc.fixer import fix_script
 
         rep = fix_script(

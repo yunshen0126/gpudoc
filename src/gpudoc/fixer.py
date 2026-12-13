@@ -111,7 +111,7 @@ def _ast_pos_to_index(lines: list[str], offsets: list[int], lineno: int, col_byt
     if idx < 0:
         return 0
     if idx >= len(lines):
-        return sum(len(l) for l in lines)
+        return sum(len(line_txt) for line_txt in lines)
     line_bytes = lines[idx].encode("utf-8")
     char_col = len(line_bytes[:col_byte_offset].decode("utf-8", errors="replace"))
     return offsets[idx] + char_col

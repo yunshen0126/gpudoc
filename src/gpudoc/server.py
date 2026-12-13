@@ -32,7 +32,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   .wrap { max-width: 1200px; margin: 0 auto; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
   h1 { margin: 0; font-size: 20px; color: var(--blue); }
-  .actions { display: flex; gap: 8px; }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  select.btn { padding: 7px 10px; }
   .btn { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 13px; }
   .btn.primary { border-color: var(--blue); color: var(--blue); }
   .btn:hover { background: #30363d; }
@@ -56,28 +57,78 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>gpudoc serve — Live GPU Cockpit</h1>
+      <h1 id="hdr-title">gpudoc serve — Live GPU Cockpit</h1>
       <div id="status-msg" class="status-msg">Connecting...</div>
     </div>
     <div class="actions">
-      <button class="btn primary" onclick="triggerClean(false)">Clean Background VRAM</button>
-      <button class="btn" onclick="triggerClean(true)">Aggressive Clean</button>
+      <button id="btn-lang" class="btn" onclick="toggleLang()">中文 / EN</button>
+      <button id="btn-clean" class="btn primary" onclick="triggerClean(false)">Clean Background VRAM</button>
+      <button id="btn-aggr" class="btn" onclick="triggerClean(true)">Aggressive Clean</button>
     </div>
   </div>
   <div id="gpu-cards" class="grid"></div>
   <div class="card" style="margin-bottom:16px;">
-    <div style="font-weight:600; margin-bottom:8px;">GPU 0 VRAM & Utilization History (60s window)</div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+      <div id="chart-title" style="font-weight:600;">GPU VRAM &amp; Utilization History (60s window)</div>
+      <select id="gpu-select" class="btn" onchange="refreshStatus()"></select>
+    </div>
     <canvas id="spark" width="1140" height="180"></canvas>
   </div>
   <div class="card">
-    <div style="font-weight:600;">Active GPU Processes</div>
-    <table><thead><tr><th>GPU</th><th>PID</th><th>Process</th><th>Dedicated</th><th>Shared</th><th>Tag</th></tr></thead>
+    <div id="proc-title" style="font-weight:600;">Active GPU Processes</div>
+    <table><thead><tr id="proc-hdr"><th>GPU</th><th>PID</th><th>Process</th><th>Dedicated</th><th>Shared</th><th>Tag</th></tr></thead>
     <tbody id="proc-body"></tbody></table>
   </div>
 </div>
 <script>
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const TOKEN = URL_PARAMS.get("token") || "";
+let CUR_LANG = "__GPUDOC_LANG__" === "zh" ? "zh" : "en";
+const I18N = {
+  zh: {
+    title: "gpudoc serve — 多卡实时显存指挥舱",
+    clean: "优雅清理后台显存",
+    aggr: "深度清理（含僵尸进程）",
+    chart: "显卡显存与利用率历史曲线（60 点环形窗口）",
+    procs: "活跃 GPU 进程列表",
+    cols: ["显卡", "PID", "进程名", "专有显存", "共享溢出", "分类"],
+    none: "暂无活跃 GPU 进程",
+    updated: "最近刷新：",
+    cleaned: "清理完成：净释放 +",
+    authErr: "鉴权失败：",
+    disconn: "连接断开：",
+  },
+  en: {
+    title: "gpudoc serve — Live GPU Cockpit",
+    clean: "Clean Background VRAM",
+    aggr: "Aggressive Clean",
+    chart: "GPU VRAM & Utilization History (60s window)",
+    procs: "Active GPU Processes",
+    cols: ["GPU", "PID", "Process", "Dedicated", "Shared", "Tag"],
+    none: "No active GPU processes",
+    updated: "Updated: ",
+    cleaned: "Cleaned: +",
+    authErr: "Auth error: ",
+    disconn: "Disconnected: ",
+  }
+};
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function applyI18n() {
+  const L = I18N[CUR_LANG] || I18N.en;
+  document.getElementById("hdr-title").textContent = L.title;
+  document.getElementById("btn-clean").textContent = L.clean;
+  document.getElementById("btn-aggr").textContent = L.aggr;
+  document.getElementById("chart-title").textContent = L.chart;
+  document.getElementById("proc-title").textContent = L.procs;
+  document.getElementById("proc-hdr").innerHTML = L.cols.map(c => `<th>${esc(c)}</th>`).join("");
+}
+function toggleLang() {
+  CUR_LANG = CUR_LANG === "zh" ? "en" : "zh";
+  applyI18n();
+  refreshStatus();
+}
 function apiHeaders() {
   const h = {"Content-Type": "application/json"};
   if (TOKEN) h["Authorization"] = "Bearer " + TOKEN;
@@ -106,41 +157,58 @@ function drawSpark(history) {
   ctx.strokeStyle = "#3fb950"; ctx.lineWidth = 1.6; ctx.stroke();
 }
 async function refreshStatus() {
+  const L = I18N[CUR_LANG] || I18N.en;
   try {
     const res = await fetch("/api/status" + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""), {headers: apiHeaders()});
-    if (!res.ok) { document.getElementById("status-msg").textContent = "Auth error (" + res.status + ")"; return; }
+    if (!res.ok) { document.getElementById("status-msg").textContent = L.authErr + res.status; return; }
     const data = await res.json();
-    document.getElementById("status-msg").textContent = "Updated: " + new Date(data.timestamp * 1000).toLocaleTimeString();
+    document.getElementById("status-msg").textContent = L.updated + new Date(data.timestamp * 1000).toLocaleTimeString();
+    const sel = document.getElementById("gpu-select");
+    const gpus = data.gpus || [];
+    if (sel.options.length !== gpus.length) {
+      const prev = sel.value;
+      sel.innerHTML = gpus.map(g => {
+        const idx = (g.device || {}).index ?? 0;
+        const nm = (g.device || {}).name || "GPU";
+        return `<option value="${idx}">GPU ${idx}: ${esc(nm)}</option>`;
+      }).join("");
+      if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    }
     const cards = document.getElementById("gpu-cards");
     cards.innerHTML = "";
     const rows = [];
-    (data.gpus || []).forEach(g => {
+    gpus.forEach(g => {
       const dev = g.device || {};
       const pct = dev.total_mb > 0 ? Math.min(100, (dev.used_mb / dev.total_mb) * 100) : 0;
       const div = document.createElement("div");
       div.className = "card";
-      div.innerHTML = `<div style="font-weight:700;">GPU ${dev.index}: ${dev.name || "GPU"}</div>
+      div.innerHTML = `<div style="font-weight:700;">GPU ${dev.index}: ${esc(dev.name || "GPU")}</div>
         <div class="bar-bg"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
         <div class="meta"><span>VRAM: ${Math.round(dev.used_mb || 0)} / ${Math.round(dev.total_mb || 0)} MiB</span><span>Util: ${dev.utilization_pct ?? "-"}% | ${dev.temperature_c ?? "-"}C</span></div>`;
       cards.appendChild(div);
       (g.processes || []).slice(0, 12).forEach(p => {
-        rows.push(`<tr><td>${dev.index}</td><td>${p.pid ?? (p.pids || []).join(",")}</td><td>${p.name}</td><td>${(p.dedicated_mb || 0).toFixed(1)} MiB</td><td>${(p.shared_mb || 0).toFixed(1)} MiB</td><td><span class="tag">${p.category || p.tag || ""}</span></td></tr>`);
+        const pidStr = p.pid ?? (p.pids || []).join(",");
+        rows.push(`<tr><td>${dev.index}</td><td>${esc(pidStr)}</td><td>${esc(p.name)}</td><td>${(p.dedicated_mb || 0).toFixed(1)} MiB</td><td>${(p.shared_mb || 0).toFixed(1)} MiB</td><td><span class="tag">${esc(p.category || p.tag || "")}</span></td></tr>`);
       });
     });
-    document.getElementById("proc-body").innerHTML = rows.join("") || '<tr><td colspan="6">No active GPU processes</td></tr>';
-    drawSpark(data.history || []);
+    document.getElementById("proc-body").innerHTML = rows.join("") || `<tr><td colspan="6">${esc(L.none)}</td></tr>`;
+    const activeGpu = sel.value || "0";
+    const byGpu = data.history_by_gpu || {};
+    drawSpark(byGpu[activeGpu] || data.history || []);
   } catch (e) {
-    document.getElementById("status-msg").textContent = "Disconnected: " + e;
+    document.getElementById("status-msg").textContent = L.disconn + e;
   }
 }
 async function triggerClean(aggressive) {
+  const L = I18N[CUR_LANG] || I18N.en;
   const res = await fetch("/api/clean" + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""), {
     method: "POST", headers: apiHeaders(), body: JSON.stringify({aggressive})
   });
   const data = await res.json();
-  document.getElementById("status-msg").textContent = `Cleaned: +${data.net_freed_mb || 0} MiB reclaimed`;
+  document.getElementById("status-msg").textContent = `${L.cleaned}${data.net_freed_mb || 0} MiB`;
   refreshStatus();
 }
+applyI18n();
 refreshStatus();
 setInterval(refreshStatus, 1500);
 </script>
@@ -159,21 +227,36 @@ def create_server(
     """Build a ThreadingHTTPServer + background GPU telemetry collector without blocking."""
     lock = threading.Lock()
     history: collections.deque[dict[str, Any]] = collections.deque(maxlen=60)
+    history_by_gpu: dict[str, collections.deque[dict[str, Any]]] = {}
     cached_scans: list[dict[str, Any]] = []
     stop_event = threading.Event()
 
     def _collect_once() -> None:
         scans = scan_all_gpus()
-        gpu0_util, _m, used0, temp0, pwr0, _clk = _read_nvml_sample(0)
-        point = {
-            "ts": round(time.time(), 2),
-            "vram_used_mb": round(used0, 1),
-            "gpu_util": round(gpu0_util, 1),
-            "temp_c": temp0,
-            "power_w": pwr0,
+        now_ts = round(time.time(), 2)
+        per_gpu_points: dict[str, dict[str, Any]] = {}
+        for s in scans:
+            idx = int(s.device.index)
+            g_util, _m, used_mb, temp_c, pwr_w, _clk = _read_nvml_sample(idx)
+            per_gpu_points[str(idx)] = {
+                "ts": now_ts,
+                "vram_used_mb": round(used_mb, 1),
+                "gpu_util": round(g_util, 1),
+                "temp_c": temp_c,
+                "power_w": pwr_w,
+            }
+        point0 = per_gpu_points.get("0") or {
+            "ts": now_ts,
+            "vram_used_mb": 0.0,
+            "gpu_util": 0.0,
+            "temp_c": None,
+            "power_w": None,
         }
         with lock:
-            history.append(point)
+            history.append(point0)
+            for k, pt in per_gpu_points.items():
+                buf = history_by_gpu.setdefault(k, collections.deque(maxlen=60))
+                buf.append(pt)
             cached_scans[:] = [s.to_dict() for s in scans]
 
     # Seed initial data synchronously so first HTTP call sees valid telemetry immediately
@@ -217,7 +300,8 @@ def create_server(
         def do_GET(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path in ("/", "/index.html"):
-                raw = _DASHBOARD_HTML.encode("utf-8")
+                rendered = _DASHBOARD_HTML.replace("__GPUDOC_LANG__", "zh" if lang == "zh" else "en")
+                raw = rendered.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
@@ -237,6 +321,7 @@ def create_server(
                 with lock:
                     gpus_snap = list(cached_scans)
                     hist_snap = list(history)
+                    by_gpu_snap = {k: list(v) for k, v in history_by_gpu.items()}
                 self._send_json(
                     200,
                     {
@@ -244,6 +329,7 @@ def create_server(
                         "version": __version__,
                         "gpus": gpus_snap,
                         "history": hist_snap,
+                        "history_by_gpu": by_gpu_snap,
                     },
                 )
                 return

@@ -113,10 +113,11 @@ def build_launch_plan(
     ctx_len = _snap_context_len(est.max_q4_context, spec.max_position_embeddings, ctx_override)
 
     n_layers = max(1, int(spec.num_layers))
+    is_zh = lang == "zh"
     if q4_fits or best_quant in ("FP16", "Q8_0"):
         ngl = n_layers + 1
         offload_pct = 100.0
-        ngl_note = f"All {n_layers} layers on GPU"
+        ngl_note = f"全部 {n_layers} 层常驻 GPU" if is_zh else f"All {n_layers} layers on GPU"
     else:
         # Reserve ~0.8 GB for CUDA runtime + minimal KV cache when splitting across PCIe/RAM
         budget_for_weights = max(0.5, usable_gb - 0.8)
@@ -124,7 +125,11 @@ def build_launch_plan(
         ngl = max(1, min(n_layers - 1, int(round(n_layers * ratio))))
         offload_pct = round(100.0 * ngl / n_layers, 1)
         ctx_len = min(ctx_len, 4096)
-        ngl_note = f"Partial GPU offload ({ngl}/{n_layers} layers, rest in system RAM)"
+        ngl_note = (
+            f"部分 GPU 卸载（{ngl}/{n_layers} 层在 GPU，其余在内存）"
+            if is_zh
+            else f"Partial GPU offload ({ngl}/{n_layers} layers, rest in system RAM)"
+        )
 
     ollama_tag = spec.ollama_tag or model_query.lower().replace("/", ":")
     ollama_env = {
@@ -188,12 +193,16 @@ def build_launch_plan(
         engine="vllm",
         quant="FP16" if best_quant == "FP16" else "4bit-bnb",
         context_len=ctx_len,
-        gpu_layers="all" if offload_pct >= 100.0 else f"{offload_pct:.0f}% (CPU swap)",
+        gpu_layers="all" if offload_pct >= 100.0 else ("CPU swap" if not is_zh else "内存分担"),
         offload_pct=offload_pct,
         command=vllm_cmd,
         command_str=" ".join(vllm_cmd),
         env_vars={},
-        notes="vLLM requires model fit in VRAM or `--cpu-offload-gb`",
+        notes=(
+            "vLLM 建议整模放入显存或加 `--cpu-offload-gb`"
+            if is_zh
+            else "vLLM requires model fit in VRAM or `--cpu-offload-gb`"
+        ),
     )
 
     plans = [ollama_plan, llama_plan, vllm_plan]

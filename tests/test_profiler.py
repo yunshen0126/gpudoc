@@ -2,7 +2,6 @@
 
 import pytest
 import torch
-
 from gpudoc.presets import get_preset
 from gpudoc.profiler import diagnose, find_max_batch
 

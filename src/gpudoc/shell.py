@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import shlex
 import sys
-from typing import Optional
 
 from rich.panel import Panel
 from rich.text import Text
@@ -197,6 +196,7 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                 run_tui(device_index=device_index, lang=cur_lang, once=("--once" in args))
             elif intent == "watch":
                 from rich.live import Live
+
                 from gpudoc.render import build_watch_live_panel
                 from gpudoc.scanner import get_gpu_info
                 from gpudoc.watcher import watch_gpu
@@ -326,6 +326,7 @@ def run_interactive_shell(device_index: int = 0, lang: str = "zh") -> None:
                 serve_dashboard(lang=cur_lang)
             elif intent == "mcp":
                 import json
+
                 from gpudoc.mcp_server import get_mcp_client_config
 
                 console.print(json.dumps(get_mcp_client_config(), indent=2, ensure_ascii=False))

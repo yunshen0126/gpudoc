@@ -49,6 +49,46 @@ def _resolve_lang(ctx: click.Context, sub_lang: Optional[str]) -> str:
     return detect_lang(None if chosen == "auto" else chosen)
 
 
+class GroupedGroup(click.Group):
+    """Click group displaying subcommands in tidy, task-oriented categories."""
+
+    _GROUPS = [
+        ("Monitor & Inspect", ["scan", "ui", "watch", "doctor", "serve"]),
+        ("Run, Debug & Auto-Fix", ["run", "fix", "trace", "shield", "clean"]),
+        ("Models & Tuning", ["can", "launch", "fit", "bench"]),
+        ("AI Agents", ["mcp"]),
+    ]
+
+    def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        cmds = {}
+        for sub in self.list_commands(ctx):
+            cmd = self.get_command(ctx, sub)
+            if cmd is None or cmd.hidden:
+                continue
+            cmds[sub] = cmd
+
+        if not cmds:
+            return
+
+        limit = formatter.width - 6 - max((len(n) for n in cmds), default=0)
+        seen = set()
+        for title, names in self._GROUPS:
+            rows = []
+            for name in names:
+                cmd = cmds.get(name)
+                if cmd is not None:
+                    seen.add(name)
+                    rows.append((name, cmd.get_short_help_str(limit=limit)))
+            if rows:
+                with formatter.section(title):
+                    formatter.write_dl(rows)
+
+        extra = [(n, c.get_short_help_str(limit=limit)) for n, c in cmds.items() if n not in seen]
+        if extra:
+            with formatter.section("Other"):
+                formatter.write_dl(extra)
+
+
 def _run_watch_with_live(
     device: int,
     duration: float,
@@ -81,7 +121,8 @@ def _run_watch_with_live(
         )
 
 
-@click.group(invoke_without_command=True)
+@click.group(cls=GroupedGroup, invoke_without_command=True)
+@click.version_option(__version__, "--version", "-V", prog_name="gpudoc")
 @click.option(
     "--lang",
     default="auto",
@@ -108,7 +149,7 @@ def main(ctx: click.Context, lang: str, oneshot: bool) -> None:
             render_scan(report, console, lang=resolved)
 
 
-@main.command()
+@main.command(hidden=True)
 @click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
 @click.option(
     "--lang",
@@ -124,7 +165,7 @@ def shell(ctx: click.Context, device: int, lang: str) -> None:
     run_interactive_shell(device_index=device, lang=_resolve_lang(ctx, lang))
 
 
-@main.command()
+@main.command(hidden=True)
 def version() -> None:
     """Print gpudoc version."""
     click.echo(f"gpudoc {__version__}")
@@ -404,7 +445,7 @@ def fit(
     render_diagnosis(report, console, lang=resolved_lang, verbose=verbose)
 
 
-@main.command("can-i-run")
+@main.command("can-i-run", hidden=True)
 @click.argument("model")
 @click.option("--seq", default=2048, show_default=True, type=int, help="Target sequence length.")
 @click.option("--batch", default=1, show_default=True, type=int, help="Target batch size.")
@@ -486,7 +527,7 @@ def can_alias(
     lang: str,
     as_json: bool,
 ) -> None:
-    """Short alias for `gpudoc can-i-run`."""
+    """Zero-download VRAM estimator for LLMs/Diffusion/Audio models."""
     ctx.invoke(
         can_i_run,
         model=model,
@@ -548,6 +589,11 @@ def clean(
 @main.command(context_settings={"ignore_unknown_options": True})
 @click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
 @click.option("--boost", "use_boost", is_flag=True, help="Clear background VRAM before running and restore on exit.")
+@click.option("--trace", "use_trace", is_flag=True, help="Record interactive offline HTML VRAM timeline report.")
+@click.option("--trace-out", default="gpudoc_trace.html", show_default=True, help="Output HTML path when --trace is enabled.")
+@click.option("--shield", "use_shield", is_flag=True, help="Enable anti-OOM airbag (expandable segments, emergency clean, alerts).")
+@click.option("--panic-mb", default=512.0, show_default=True, type=float, help="Trigger emergency cleanup below this free VRAM MiB (with --shield).")
+@click.option("--webhook", default=None, help="Webhook URL for completion/crash alerts (with --shield).")
 @click.option(
     "--lang",
     default="auto",
@@ -561,13 +607,53 @@ def run(
     ctx: click.Context,
     device: int,
     use_boost: bool,
+    use_trace: bool,
+    trace_out: str,
+    use_shield: bool,
+    panic_mb: float,
+    webhook: Optional[str],
     lang: str,
     as_json: bool,
     command: tuple[str, ...],
 ) -> None:
-    """Wrap any command with zero-invasion PyTorch OOM Post-Mortem & GPU telemetry."""
+    """Run command with OOM Coroner (composable: --boost, --trace, --shield)."""
     resolved_lang = _resolve_lang(ctx, lang)
     console = make_console()
+
+    if use_trace:
+        from gpudoc.tracer import run_trace
+
+        tr_rep = run_trace(
+            list(command),
+            out_html=trace_out,
+            device_index=device,
+            lang=resolved_lang,
+            boost=use_boost,
+        )
+        if as_json:
+            click.echo(json.dumps(tr_rep.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            render_trace_report(tr_rep, console, lang=resolved_lang)
+        ctx.exit(tr_rep.exit_code)
+        return
+
+    if use_shield:
+        from gpudoc.shield import run_shielded
+
+        sh_rep = run_shielded(
+            list(command),
+            panic_mb=panic_mb,
+            webhook_url=webhook,
+            device_index=device,
+            lang=resolved_lang,
+        )
+        if as_json:
+            click.echo(json.dumps(sh_rep.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            render_shield_report(sh_rep, console, lang=resolved_lang)
+        ctx.exit(sh_rep.exit_code)
+        return
+
     if use_boost and not as_json:
         console.print(f"[cyan]{t('boost_enter', resolved_lang)}[/]")
 
@@ -584,7 +670,7 @@ def run(
     ctx.exit(rep.exit_code)
 
 
-@main.command(context_settings={"ignore_unknown_options": True})
+@main.command(hidden=True, context_settings={"ignore_unknown_options": True})
 @click.option("--device", default=0, show_default=True, type=int, help="CUDA GPU index.")
 @click.option(
     "--lang",
@@ -656,6 +742,7 @@ def fix(
     """Auto-diagnose & patch PyTorch OOM/perf anti-patterns in a Python script."""
     resolved_lang = _resolve_lang(ctx, lang)
     from dataclasses import asdict
+
     from gpudoc.fixer import fix_script
 
     rep = fix_script(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING, Optional
 
 from rich.console import Console
@@ -145,12 +146,12 @@ def render_scan(
     table = Table(title=t(title_key, lang, top=limit), show_lines=False, expand=True)
     table.add_column(t("col_pids" if use_grouped else "col_pid", lang), justify="right", style="dim", no_wrap=True)
     if show_cmd:
-        table.add_column(t("col_user", lang), style="dim", no_wrap=True)
-    table.add_column(t("col_process", lang), style="bold", no_wrap=True)
+        table.add_column(t("col_user", lang), style="dim", max_width=12, overflow="ellipsis")
+    table.add_column(t("col_process", lang), style="bold", min_width=12, ratio=2, overflow="ellipsis")
     table.add_column(t("col_dedicated", lang), justify="right", no_wrap=True)
     table.add_column(t("col_shared", lang), justify="right", no_wrap=True)
     table.add_column(t("col_tag", lang), justify="center", no_wrap=True)
-    table.add_column(t("col_note", lang), style="dim", overflow="fold")
+    table.add_column(t("col_note", lang), style="dim", min_width=14, ratio=3, overflow="fold")
 
     if use_grouped:
         groups = group_processes(report.processes)[:limit]
@@ -620,13 +621,13 @@ def render_can_i_run(report: "CanIRunReport", console: Console, lang: str = "zh"
     console.print(Panel(header, title=t("cir_title", lang), border_style="cyan"))
 
     table = Table(title=t("cir_table_title", lang), expand=True)
-    table.add_column(t("cir_col_mode", lang), style="bold")
+    table.add_column(t("cir_col_mode", lang), style="bold", min_width=12, ratio=2, overflow="fold")
     table.add_column(t("cir_col_quant", lang), no_wrap=True)
     table.add_column(t("cir_col_weights", lang), justify="right", no_wrap=True)
     table.add_column(t("cir_col_state", lang), justify="right", no_wrap=True)
     table.add_column(t("cir_col_total", lang), justify="right", no_wrap=True)
     table.add_column(t("cir_col_status", lang), justify="center", no_wrap=True)
-    table.add_column(t("cir_col_note", lang), style="dim", overflow="fold")
+    table.add_column(t("cir_col_note", lang), style="dim", min_width=14, ratio=2, overflow="fold")
 
     for s in report.scenarios:
         if s.status == "OK":
@@ -775,11 +776,11 @@ def render_fix_report(report: "FixReport", console: Console, lang: str = "zh") -
         console.print(f"[green]{t('fix_no_issues', lang)}[/]")
         return
 
-    table = Table(show_header=True, header_style="bold cyan")
-    table.add_column(t("fix_col_line", lang), justify="right", width=6)
-    table.add_column(t("fix_col_rule", lang), width=26)
-    table.add_column(t("fix_col_before", lang), width=30)
-    table.add_column(t("fix_col_after", lang), width=36)
+    table = Table(show_header=True, header_style="bold cyan", expand=True)
+    table.add_column(t("fix_col_line", lang), justify="right", min_width=4, no_wrap=True)
+    table.add_column(t("fix_col_rule", lang), ratio=2, overflow="fold")
+    table.add_column(t("fix_col_before", lang), ratio=2, overflow="fold")
+    table.add_column(t("fix_col_after", lang), ratio=3, overflow="fold")
     for fx in report.fixes:
         table.add_row(str(fx.line_no), f"[yellow]{fx.rule_id}[/]", f"[red]{fx.before}[/]", f"[green]{fx.after}[/]")
     console.print(table)
@@ -860,18 +861,40 @@ def render_launch_plan(report: "LaunchPlanReport", console: Console, lang: str =
     )
     console.print(Panel(summary, title=t("launch_title", lang), border_style="cyan"))
 
-    table = Table(show_header=True, header_style="bold cyan")
-    table.add_column(t("launch_col_engine", lang), width=15)
-    table.add_column(t("launch_col_quant", lang), width=11)
-    table.add_column(t("launch_col_ctx", lang), justify="right", width=9)
-    table.add_column(t("launch_col_offload", lang), width=16)
-    table.add_column(t("launch_col_cmd", lang), width=56)
+    table = Table(show_header=True, header_style="bold cyan", expand=True)
+    table.add_column(t("launch_col_engine", lang), no_wrap=True)
+    table.add_column(t("launch_col_quant", lang), no_wrap=True)
+    table.add_column(t("launch_col_ctx", lang), justify="right", no_wrap=True)
+    table.add_column(t("launch_col_offload", lang), no_wrap=True)
+    table.add_column(t("launch_col_notes", lang), ratio=1, overflow="fold")
 
+    cmd_lines: list[tuple[str, str]] = []
     for p in report.plans:
         mark = "* " if p.engine == report.selected_engine else "  "
         style = "bold green" if p.engine == report.selected_engine else ""
         offload_s = f"{p.offload_pct:.0f}% ({p.gpu_layers})"
-        env_prefix = " ".join(f"{k}={v}" for k, v in p.env_vars.items())
-        full_cmd = f"{env_prefix} {p.command_str}".strip()
-        table.add_row(f"[{style}]{mark}{p.engine}[/]" if style else f"{mark}{p.engine}", p.quant, str(p.context_len), offload_s, full_cmd)
+        if p.env_vars:
+            if sys.platform == "win32":
+                env_prefix = "; ".join(f'$env:{k}="{v}"' for k, v in p.env_vars.items()) + ";"
+            else:
+                env_prefix = " ".join(f"{k}={v}" for k, v in p.env_vars.items())
+            full_cmd = f"{env_prefix} {p.command_str}".strip()
+        else:
+            full_cmd = p.command_str
+        cmd_lines.append((p.engine, full_cmd))
+        table.add_row(
+            f"[{style}]{mark}{p.engine}[/]" if style else f"{mark}{p.engine}",
+            p.quant,
+            f"{p.context_len:,}",
+            offload_s,
+            p.notes,
+        )
     console.print(table)
+    console.print(f"\n[bold cyan]{t('launch_copy_hdr', lang)}[/]")
+    for eng, full_cmd in cmd_lines:
+        if eng == report.selected_engine:
+            console.print(f"[bold green]* {eng}:[/]")
+            console.print(full_cmd, markup=False, soft_wrap=True)
+        else:
+            console.print(f"[dim]  {eng}:[/]")
+            console.print(full_cmd, style="dim", markup=False, soft_wrap=True)

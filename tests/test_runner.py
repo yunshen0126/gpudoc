@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 import torch
-
 from gpudoc.runner import run_monitored
 
 

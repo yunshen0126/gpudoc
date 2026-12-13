@@ -3,7 +3,6 @@
 import json
 
 from click.testing import CliRunner
-
 from gpudoc.cli import main
 
 
@@ -14,6 +13,10 @@ def test_cli_help_and_version():
     assert "scan" in res.output
     assert "watch" in res.output
     assert "doctor" in res.output
+    assert "Monitor & Inspect" in res.output
+    assert "Run, Debug & Auto-Fix" in res.output
+    assert "Models & Tuning" in res.output
+    assert "AI Agents" in res.output
     assert "bench" in res.output
     assert "fit" in res.output
     assert "fix" in res.output
@@ -21,8 +24,9 @@ def test_cli_help_and_version():
     assert "shield" in res.output
     assert "launch" in res.output
     assert "serve" in res.output
+    assert "can-i-run" not in res.output
 
-    ver = runner.invoke(main, ["version"])
+    ver = runner.invoke(main, ["--version"])
     assert ver.exit_code == 0
     assert "2.0.0" in ver.output
 
@@ -48,6 +52,15 @@ def test_cli_new_v03_commands():
     fx = runner.invoke(main, ["fix", "D:/Antigravity/gpudoc_lab/examples/leaky_oom_demo.py", "--json"])
     assert fx.exit_code == 0
     assert len(json.loads(fx.output)["fixes"]) >= 1
+
+    import os
+    import sys
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        out_html = os.path.join(td, "cli_run_trace.html")
+        tr = runner.invoke(main, ["run", "--trace", "--trace-out", out_html, sys.executable, "-c", "print('ok')"])
+        assert tr.exit_code == 0
+        assert os.path.isfile(out_html)
 
 
 def test_cli_bare_and_bilingual_scan():

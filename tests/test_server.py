@@ -9,7 +9,7 @@ from gpudoc.server import create_server
 
 
 def test_server_endpoints_and_token_auth():
-    httpd, stop_ev, thread = create_server(host="127.0.0.1", port=0, token="secret123", poll_interval_s=0.5)
+    httpd, stop_ev, thread = create_server(host="127.0.0.1", port=0, token="secret123", lang="zh", poll_interval_s=0.5)
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
     port = httpd.server_address[1]
@@ -20,6 +20,7 @@ def test_server_endpoints_and_token_auth():
             assert resp.status == 200
             html_body = resp.read().decode("utf-8")
             assert "gpudoc serve" in html_body
+            assert '"zh"' in html_body
 
         # Unauthorized API call returns 401
         try:
@@ -40,6 +41,7 @@ def test_server_endpoints_and_token_auth():
             assert resp.status == 200
             st = json.loads(resp.read().decode("utf-8"))
             assert "gpus" in st and "history" in st and len(st["history"]) >= 1
+            assert "history_by_gpu" in st and "0" in st["history_by_gpu"]
 
         # Clean POST with dry_run=true works safely
         clean_req = urllib.request.Request(

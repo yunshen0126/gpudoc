@@ -1,8 +1,8 @@
 """Tests for gpudoc.booster (graceful cleaner & boost context)."""
 
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from gpudoc.booster import boost_context, clean_vram, unload_ollama_models
 

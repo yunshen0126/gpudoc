@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
-from typing import Any, Optional
+from typing import Optional
 
 import psutil
 
@@ -95,53 +95,6 @@ class GpuDeviceInfo:
 
     def to_dict(self) -> dict:
         return asdict(self)
-
-
-@dataclass
-class ProcessGroup:
-    """Merged per-application GPU memory usage across multiple PIDs."""
-
-    name: str
-    pids: list[int]
-    count: int
-    dedicated_mb: float
-    shared_mb: float
-    category: str
-    hint: str
-    reclaimable: bool
-    suspected_zombie: bool = False
-    username: str = ""
-    cmdline: str = ""
-
-
-def group_processes(processes: list[ProcessVramInfo]) -> list[ProcessGroup]:
-    """Merge processes sharing the same executable name (case-insensitive)."""
-    buckets: dict[str, list[ProcessVramInfo]] = {}
-    for p in processes:
-        key = p.name.strip().lower()
-        buckets.setdefault(key, []).append(p)
-
-    groups: list[ProcessGroup] = []
-    for items in buckets.values():
-        items_sorted = sorted(items, key=lambda x: x.dedicated_mb, reverse=True)
-        lead = items_sorted[0]
-        groups.append(
-            ProcessGroup(
-                name=lead.name,
-                pids=[x.pid for x in items_sorted],
-                count=len(items_sorted),
-                dedicated_mb=round(sum(x.dedicated_mb for x in items_sorted), 1),
-                shared_mb=round(sum(x.shared_mb for x in items_sorted), 1),
-                category=lead.category,
-                hint=lead.hint,
-                reclaimable=any(x.reclaimable for x in items_sorted),
-                suspected_zombie=any(x.suspected_zombie for x in items_sorted),
-                username=lead.username,
-                cmdline=lead.cmdline,
-            )
-        )
-    groups.sort(key=lambda g: (g.dedicated_mb, g.shared_mb), reverse=True)
-    return groups
 
 
 @dataclass

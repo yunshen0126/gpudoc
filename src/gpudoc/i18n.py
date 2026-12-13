@@ -459,6 +459,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "launch_col_ctx": "安全上下文",
         "launch_col_offload": "GPU 卸载",
         "launch_col_cmd": "最优启动命令",
+        "launch_copy_hdr": "推荐启动命令（可直接复制）",
+        "launch_col_notes": "说明",
         "launch_executing": "正在启动：{cmd}",
         # v2.0.0: serve (Multi-GPU Web Cockpit)
         "serve_banner": "gpudoc Web 监控台已启动：http://{host}:{port}  （按 Ctrl+C 停止）",
@@ -754,6 +756,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "launch_col_ctx": "Safe Ctx",
         "launch_col_offload": "GPU Offload",
         "launch_col_cmd": "Optimal Command",
+        "launch_copy_hdr": "Recommended Command (Copy-Ready)",
+        "launch_col_notes": "Notes",
         "launch_executing": "Launching: {cmd}",
         # v2.0.0: serve (Multi-GPU Web Cockpit)
         "serve_banner": "gpudoc Web Cockpit running at http://{host}:{port}  (Press Ctrl+C to stop)",

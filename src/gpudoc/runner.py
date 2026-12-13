@@ -86,6 +86,7 @@ def run_monitored(
         proc = subprocess.Popen(resolved_cmd, env=env)
 
         def _monitor_loop() -> None:
+            tick = 0
             while not stop_event.is_set():
                 try:
                     gpu_util, _mem_u, used_mb, temp_c, _pwr, _clk = _read_nvml_sample(device_index)
@@ -95,13 +96,14 @@ def run_monitored(
                         stats["max_temp"] = temp_c if stats["max_temp"] is None else max(stats["max_temp"], temp_c)
                     for reason in get_throttle_reasons(device_index):
                         stats["throttles"][reason] = stats["throttles"].get(reason, 0) + 1
-                    if sys.platform == "win32":
+                    if sys.platform == "win32" and tick % 4 == 0:
                         vmap = get_windows_process_vram(phys_index=device_index)
                         if proc.pid in vmap:
                             stats["max_shared"] = max(stats["max_shared"], vmap[proc.pid][1])
                 except Exception:
                     pass
-                stop_event.wait(0.5)
+                tick += 1
+                stop_event.wait(0.15)
 
         mon_thread = threading.Thread(target=_monitor_loop, daemon=True)
         mon_thread.start()
@@ -130,12 +132,16 @@ def run_monitored(
 
     utils = stats["utils"]
     avg_util = round(sum(utils) / len(utils), 1) if utils else 0.0
+    oom_peak = 0.0
+    if oom_data:
+        oom_peak = float(oom_data.get("total_reserved_mb") or oom_data.get("total_active_mb") or 0.0)
+    peak_vram = max(float(stats["peak_vram"]), oom_peak)
 
     return RunReport(
         command=resolved_cmd,
         exit_code=exit_code,
         duration_s=duration,
-        peak_vram_mb=round(stats["peak_vram"], 1),
+        peak_vram_mb=round(peak_vram, 1),
         avg_gpu_util=avg_util,
         max_temp_c=stats["max_temp"],
         max_shared_spill_mb=round(stats["max_shared"], 1),

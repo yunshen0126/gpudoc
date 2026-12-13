@@ -6,7 +6,6 @@ import sys
 from unittest.mock import patch
 
 import pytest
-
 from gpudoc.estimator import estimate_can_i_run
 from gpudoc.scanner import (
     GpuDeviceInfo,

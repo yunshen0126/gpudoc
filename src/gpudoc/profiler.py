@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gc
 import inspect
-import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Optional
 
@@ -562,7 +561,6 @@ def _profile_layer_hotspots(
 
     model: Optional[nn.Module] = None
     raw_batch: Any = None
-    output: Any = None
     try:
         model = spec.model_fn().to(device)
         model.train()
@@ -595,7 +593,7 @@ def _profile_layer_hotspots(
         raw_batch = spec.input_fn(batch_size, device)
         inputs, _ = _unpack_batch(raw_batch, spec=spec)
         with torch.amp.autocast("cuda", dtype=dtype, enabled=use_amp):
-            output = _forward_model(model, inputs)
+            _ = _forward_model(model, inputs)
         torch.cuda.synchronize(device)
     except Exception:
         hotspots = []
@@ -603,7 +601,6 @@ def _profile_layer_hotspots(
         for h in handles:
             h.remove()
         raw_batch = None
-        output = None
         model = None
         _cleanup_cuda(device)
 
