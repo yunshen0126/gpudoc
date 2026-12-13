@@ -149,7 +149,7 @@ def main() -> None:
                 (TEXT, "  * `gpudoc shield`: Anti-OOM airbag + Feishu/DingTalk/Discord webhooks"),
                 (TEXT, "  * `gpudoc mcp`: 7 native MCP tools for Cursor / Claude / Antigravity"),
             ],
-            "pip install gpudoc   |   github.com/TianZhongyu/gpudoc",
+            "pip install git+https://github.com/yunshen0126/gpudoc.git  |  github.com/yunshen0126/gpudoc",
             3000,
         ),
     ]

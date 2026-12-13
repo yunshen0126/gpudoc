@@ -1,97 +1,65 @@
 # gpudoc
 
-<div align="center">
+VRAM diagnostics, OOM line-number tracing, and batch/LLM sizing for 8GB–16GB GPUs and shared Linux boxes.
 
-**The GPU & VRAM Doctor for Humans & AI Coding Agents.**
-
+[![CI](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml/badge.svg)](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml)
 [![Python 3.10-3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![MCP Native](https://img.shields.io/badge/MCP-Native%20Server-purple.svg)](#-give-your-ai-coding-agent-gpu-vision-gpudoc-mcp)
-[![Bilingual](https://img.shields.io/badge/i18n-English%20%7C%20%E4%B8%AD%E6%96%87-cyan.svg)](README_zh.md)
 
 [English](README.md) | [简体中文](README_zh.md)
 
-<br /><br />
+![gpudoc demo](assets/demo.gif)
 
-![gpudoc Demo](assets/demo.gif)
+I built `gpudoc` on an RTX 3060 12GB after getting tired of three things: Windows `nvidia-smi` printing `N/A` for every process, PyTorch `CUDA out of memory` tracebacks pointing inside `torch.nn` instead of the line retaining the autograd graph, and guessing whether a 7B/14B model or training batch will fit before downloading or crashing.
 
-</div>
+## What it does
 
----
+- **Per-process VRAM on Windows and Linux**: reads Windows PDH counters directly (so `N/A` becomes real PID numbers, plus WDDM shared-RAM spill) and flags idle/zombie processes holding VRAM on shared Linux servers.
+- **OOM line-number coroner & AST fixer**: runs any `.py` script with zero code edits (`gpudoc run`), catches the exact line holding tensors at crash time, and patches common leaks (`loss` without `.item()`, eval loops missing `no_grad()`, `zero_grad(set_to_none=True)`) with before/after verification (`gpudoc fix`).
+- **Zero-download LLM sizing & launcher**: reads local presets or HuggingFace `config.json` (~2 KB) to estimate FP16 / INT8 / Q4 / LoRA / QLoRA footprints and print ready-to-run Ollama, `llama-server`, and vLLM flags (`gpudoc can`, `gpudoc launch`).
+- **Live telemetry & crash capture**: includes a terminal monitor (`gpudoc ui`), a local multi-GPU web dashboard (`gpudoc serve`), single-file HTML timelines (`gpudoc run --trace`), and mid-run low-VRAM cleanup + webhook alerts (`gpudoc run --shield`).
+- **MCP server**: exposes 7 stdio tools (`gpudoc mcp`) so Cursor, Claude Code, or Antigravity can inspect VRAM before launching jobs.
 
-Stop guessing PyTorch batch sizes, hunting invisible Windows `nvidia-smi` `N/A` VRAM consumers, or staring at generic `CUDA out of memory` tracebacks.
-
-`gpudoc` is a lightweight, zero-bloat CLI + interactive shell + native MCP server that **diagnoses, catches OOM code lines, reclaims VRAM safely, and auto-tunes training** on 8GB–16GB GPUs, Apple Silicon Macs, and multi-GPU Linux servers.
-
-## Why `gpudoc`? (vs. `nvidia-smi`, `gpustat`, `nvitop`)
-
-| Capability | `nvidia-smi` | `gpustat` / `nvitop` | **`gpudoc`** |
-| :--- | :---: | :---: | :---: |
-| Windows per-process VRAM (no `N/A`) | ❌ | Partial | ✅ Native PDH Dedicated & Shared |
-| Silent Windows WDDM RAM-spill guard | ❌ | ❌ | ✅ Blocks sluggish system-RAM overflow |
-| Zero-invasion **OOM line-number coroner & AST auto-fixer** | ❌ | ❌ | ✅ Pinpoints & patches files or whole `src/` (`run` / `fix`) |
-| Interactive offline VRAM timeline microscope (`trace`) | ❌ | ❌ | ✅ Single-file HTML5 `<canvas>` + Top-15 hotspots |
-| Overnight anti-OOM airbag & webhook alerts (`shield`) | ❌ | ❌ | ✅ Mid-run reclaim + Feishu/DingTalk/Discord/Slack |
-| Graceful VRAM cleaner (`Ollama` + `Wallpaper`) | ❌ | ❌ | ✅ Pauses & auto-restores on exit |
-| Zero-download LLM estimator & launcher (`can` / `launch`) | ❌ | ❌ | ✅ Auto-tunes Ollama / llama-server / vLLM |
-| Zero-dependency multi-GPU Web Cockpit (`serve`) | ❌ | ❌ | ✅ OLED oscilloscope + model fit calc + `--token` auth |
-| PyTorch VRAM anatomy & batch auto-tuner (`fit`) | ❌ | ❌ | ✅ FP32 / AMP / GradCkpt + TL;DR |
-| Native stdio **MCP Server** for AI Agents | ❌ | ❌ | ✅ 7 tools for Cursor / Claude Code / Antigravity |
-| Full bilingual UI (`English` / `中文`) | ❌ | ❌ | ✅ Auto-detects OS locale |
-
----
-
-## Hardware & OS Compatibility
-
-Tested on **Python 3.10 – 3.13** across **Windows 10/11, Linux, and macOS**:
-
-| Hardware / Platform | Telemetry & Radar (`scan` / `watch` / `ui` / `serve` / `can` / `launch`) | AST Fixer (`fix`) | PyTorch Profiling (`bench` / `fit` / OOM Coroner) |
-| :--- | :---: | :---: | :---: |
-| **NVIDIA (GTX 10/16, RTX 20/30/40/50, A100/H100/T4/L40S)** | ✅ NVML + `nvidia-smi` + Win PDH | ✅ | ✅ CUDA (`fit` skips BF16 on Pascal/Turing safely) |
-| **AMD Radeon / Instinct (Linux ROCm)** | ✅ `rocm-smi --json` + `HIP_VISIBLE_DEVICES` | ✅ | ✅ PyTorch ROCm (`torch.version.hip`) |
-| **AMD Radeon / Intel Arc (Windows WDDM)** | ✅ Native Registry VRAM + Win PDH per-process | ✅ | Requires CUDA or ZLUDA/DirectML-to-CUDA bridge |
-| **Intel Arc / Data Center GPU (Linux)** | ✅ `xpu-smi discovery --json` | ✅ | Requires PyTorch CUDA/ROCm backend for `fit`/`bench` |
-| **Apple Silicon (M1 / M2 / M3 / M4 macOS)** | ✅ Unified Memory (~75% GPU budget) | ✅ | CPU/Metal `can`/`launch`/`fix`; CUDA profiler not applicable |
-| **CPU-only / Headless CI** | ✅ `can --vram-gb`, `launch --vram-gb`, `mcp`, `serve` | ✅ | Cleanly skipped without `torch` |
-
----
-
-## Quick Start
+## Install
 
 ```bash
-pip install gpudoc
-# Or install directly from source:
-pip install -e ".[dev]" --no-build-isolation
+pip install git+https://github.com/yunshen0126/gpudoc.git
 ```
 
-Run `gpudoc` in any terminal to launch the **Agent-style interactive console** (`gpudoc › `), or invoke commands directly:
+Or clone and install in editable mode:
 
 ```bash
-gpudoc --oneshot               # Instant grouped VRAM scan (no torch needed, <0.8s)
-gpudoc scan --all --cmd        # Multi-GPU Linux server scan + zombie detection + cleanest GPU
-gpudoc ui                      # Full-screen interactive GPU cockpit TUI
-gpudoc serve --port 8765       # OLED multi-GPU Web Cockpit + built-in model fit calculator
-gpudoc watch --duration 0      # Live animated bottleneck/leak/throttle monitor
-gpudoc doctor                  # Scan + 3s live GPU telemetry checkup
-gpudoc clean --dry-run         # Preview safe Ollama unload & Wallpaper Engine pause
-gpudoc run --boost train.py    # Clear VRAM, watch/coroner run, restore wallpaper on exit
-gpudoc run --trace train.py    # Export offline interactive HTML VRAM timeline & hotspot microscope
-gpudoc run --shield train.py   # Overnight anti-OOM airbag + crash dump + webhook notifications
-gpudoc fix src/                # Recursively audit & patch an entire PyTorch project directory
-gpudoc fix train.py --verify   # AST auto-surgeon with diff & Before/After GPU verification
-gpudoc can qwen2.5-7b          # 0-download feasibility & max safe Q4 context length
-gpudoc launch qwen2.5-7b       # Auto-tune Ollama / llama-server / vLLM flags (+ --exec)
-gpudoc bench --quick           # Empirical GEMM TFLOPS, VRAM BW, PCIe H2D & Ridge Points
-gpudoc fit --preset resnet50   # PyTorch VRAM breakdown & safe batch auto-tuner
-gpudoc mcp --print-config      # Print MCP config for Cursor / Claude Code / Antigravity
+git clone https://github.com/yunshen0126/gpudoc.git
+cd gpudoc
+pip install -e ".[dev]"
 ```
 
----
+Core commands (`scan`, `watch`, `ui`, `serve`, `can`, `launch`, `fix`, `mcp`) run without `torch` installed. PyTorch is only needed for `bench`, `fit`, and PyTorch OOM stack tracing.
 
-## Real Verified Showcase (RTX 3060 12GB)
+## Usage
 
-### 1. Zero-Invasion OOM Post-Mortem Coroner (`gpudoc run examples/leaky_oom_demo.py`)
-No code edits required. Pass any `.py` script directly and `gpudoc` pinpoints the leaking or un-guarded `torch.no_grad()` line:
+Run `gpudoc` with no arguments to open an interactive shell (`gpudoc › `), or call commands directly:
+
+```bash
+gpudoc --oneshot               # Per-process VRAM breakdown and reclaimable desktop apps
+gpudoc scan --all --cmd        # Scan all GPUs on a server and pick the cleanest index
+gpudoc watch --duration 0      # Live GPU util, clocks, temp, and CPU contention monitor
+gpudoc ui                      # Full-screen terminal dashboard
+gpudoc serve --port 8765       # Multi-GPU local web dashboard + REST API
+gpudoc run train.py            # Run script with OOM line-number coroner attached
+gpudoc run --trace train.py    # Export standalone HTML VRAM timeline + hotspots
+gpudoc fix src/                # Audit a file or directory for OOM bugs (preview diff first)
+gpudoc fix train.py --verify   # Patch file (with .bak backup) and verify before vs after on GPU
+gpudoc can qwen2.5-7b          # Estimate LLM inference/fine-tuning VRAM without downloading weights
+gpudoc launch qwen2.5-7b       # Generate Ollama / llama-server / vLLM flags for current free VRAM
+gpudoc bench --quick           # Measure real GEMM TFLOPS, VRAM bandwidth, and PCIe H2D speed
+gpudoc fit --preset resnet50   # Binary-search max safe batch size across FP32 / FP16 / BF16 / Ckpt
+```
+
+## Examples (RTX 3060 12GB)
+
+Passing `examples/leaky_oom_demo.py` to `gpudoc run` without modifying the script:
+
 ```text
 OOM Post-Mortem Coroner — Crash Root Cause
 Autograd graph / tensor leak detected (repeatedly accumulating tensors at one line)
@@ -104,37 +72,47 @@ Top active GPU allocations at crash moment:
           23 |         # BUG: forgetting .item() retains the entire autograd graph in VRAM every step!
           24 |         loss_history.append(loss)
 ```
-Also catches validation loops missing `with torch.no_grad():` (`examples/missing_nograd_oom_demo.py` -> `MISSING_NO_GRAD`).
 
-### 2. Zero-Download Model Estimator (`gpudoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`)
+Running `gpudoc fix examples/leaky_oom_demo.py --verify` patches line 24 to `loss_history.append(loss.item())` and confirms the crash goes away (`3414 MiB OOM -> 1398 MiB OK`).
+
+Zero-download LLM sizing (`gpudoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`):
+
 ![Can I Run Qwen2.5-7B](assets/can_i_run_qwen7b.svg)
 
-### 3. PyTorch Batch & Speed Auto-Tuner (`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`)
+PyTorch batch & AMP tuner (`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`):
+
 ![Fit ResNet50](assets/fit_resnet50.svg)
 
-### 4. Interactive VRAM Microscope (`gpudoc trace examples/leaky_oom_demo.py --out assets/trace_demo.html`)
-Exports a standalone dark HTML timeline ([`assets/trace_demo.html`](assets/trace_demo.html)) with VRAM/GPU utilization plots, OOM crash markers, and clickable Top-15 allocation hotspots.
+See [`assets/trace_demo.html`](assets/trace_demo.html) for an offline HTML timeline export.
 
-### 5. Give Your AI Coding Agent GPU Vision (`gpudoc mcp`)
-Run `gpudoc mcp --print-config` and paste the JSON into Cursor, Claude Code, or Antigravity to expose `gpudoc_scan`, `gpudoc_watch`, `gpudoc_can_i_run`, `gpudoc_bench`, `gpudoc_fit`, `gpudoc_fix_preview`, and `gpudoc_launch_plan` directly to your AI assistant.
+## Hardware support & caveats
 
----
+Tested across **Python 3.10 – 3.13** on Windows, Linux, and macOS:
 
-## Python API (2-Line Integration)
+| Hardware / OS | Telemetry (`scan` / `watch` / `can` / `launch`) | AST Fixer (`fix`) | PyTorch Profiling (`bench` / `fit` / OOM tracer) |
+| :--- | :--- | :---: | :--- |
+| **NVIDIA (GTX 10/16, RTX 20–50, T4/A100/H100)** | NVML + `nvidia-smi` + Win PDH | Yes | Full CUDA support (auto-skips BF16/TF32 on older cards) |
+| **AMD Radeon / Instinct (Linux ROCm)** | `rocm-smi --json` + `HIP_VISIBLE_DEVICES` | Yes | Compatible with PyTorch ROCm builds (`torch.version.hip`) |
+| **AMD Radeon / Intel Arc (Windows)** | Native Registry VRAM + Win PDH | Yes | Native Windows display drivers lack CUDA; needs CUDA backend |
+| **Intel Arc / Data Center GPU (Linux)** | `xpu-smi discovery --json` | Yes | Telemetry & sizing only unless PyTorch CUDA backend is used |
+| **Apple Silicon (M1–M4 macOS)** | Unified Memory (~75% GPU budget) | Yes | Sizing, launcher & AST fixes work; CUDA profiler n/a |
+| **CPU-only / CI** | Works with `--vram-gb` | Yes | Skips cleanly without `torch` |
 
-```python
-import torch, torch.nn as nn, torch.nn.functional as F
-import gpudoc
+Notes and safety boundaries:
+- **No driver, BIOS, or kernel modifications**: `gpudoc` is strictly user-space. Unlike kernel-level overclock/unlock patches, it does not modify firmware, VBIOS, or NVIDIA/AMD drivers.
+- **Read-only by default**: `scan`, `watch`, `can`, `launch`, and `fix <path>` do not kill processes or edit files unless you pass `--apply` (which writes a `.bak` copy first) or run `clean` / `--boost` without `--dry-run`.
+- **Vendor adapter verification**: NVIDIA on Windows 11 (RTX 3060 12GB) and Linux CI environments are verified end-to-end; AMD ROCm, Intel XPU, and Apple Silicon telemetry parsers pass unit tests with mocked device outputs and welcome real-hardware issue reports.
 
-report = gpudoc.diagnose(
-    lambda: nn.Sequential(nn.Linear(1024, 2048), nn.GELU(), nn.Linear(2048, 10)),
-    input_fn=lambda bs, dev: (torch.randn(bs, 1024, device=dev), torch.randint(0, 10, (bs,), device=dev)),
-    loss_fn=F.cross_entropy,
-    name="MyMLP",
-)
-print(report.recommended_recipe, "grad_accum=", report.recommended_grad_accum)
+## MCP integration
+
+Print the stdio config for Cursor, Claude Code, or Antigravity:
+
+```bash
+gpudoc mcp --print-config
 ```
+
+This exposes `gpudoc_scan`, `gpudoc_watch`, `gpudoc_can_i_run`, `gpudoc_bench`, `gpudoc_fit`, `gpudoc_fix_preview`, and `gpudoc_launch_plan`.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

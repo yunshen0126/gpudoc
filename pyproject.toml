@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
-    {name = "Tian Zhongyu", email = "TianZhongyu@users.noreply.github.com"},
+    {name = "yunshen0126", email = "yunshen0126@users.noreply.github.com"},
 ]
 keywords = ["gpu", "vram", "pytorch", "cuda", "rocm", "amd", "apple-silicon", "intel-arc", "oom", "mcp", "llm", "nvidia", "profiler", "cli"]
 classifiers = [
@@ -41,10 +41,10 @@ torch = ["torch>=2.1"]
 dev = ["pytest>=7.0", "ruff>=0.6"]
 
 [project.urls]
-Homepage = "https://github.com/TianZhongyu/gpudoc"
-Repository = "https://github.com/TianZhongyu/gpudoc"
-Issues = "https://github.com/TianZhongyu/gpudoc/issues"
-Changelog = "https://github.com/TianZhongyu/gpudoc/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/yunshen0126/gpudoc"
+Repository = "https://github.com/yunshen0126/gpudoc"
+Issues = "https://github.com/yunshen0126/gpudoc/issues"
+Changelog = "https://github.com/yunshen0126/gpudoc/blob/main/CHANGELOG.md"
 
 [project.scripts]
 gpudoc = "gpudoc.cli:main"

@@ -1,90 +1,65 @@
 # gpudoc
 
-<div align="center">
+面向 8GB–16GB 显存和共享 GPU 服务器的显存体检、OOM 源码行定位与模型启动参数工具。
 
-**面向开发者与 AI Coding Agent 的全能显卡 & 显存医生。**
-
+[![CI](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml/badge.svg)](https://github.com/yunshen0126/gpudoc/actions/workflows/ci.yml)
 [![Python 3.10-3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![MCP Native](https://img.shields.io/badge/MCP-Native%20Server-purple.svg)](#-给-ai-coding-agent-装上显卡外眼gpudoc-mcp)
-[![Bilingual](https://img.shields.io/badge/i18n-English%20%7C%20%E4%B8%AD%E6%96%87-cyan.svg)](README.md)
 
 [English](README.md) | [简体中文](README_zh.md)
 
-<br /><br />
+![gpudoc demo](assets/demo.gif)
 
-![gpudoc Demo](assets/demo.gif)
+写这个工具主要是受够了三件事：Windows 上 `nvidia-smi` 的进程列表整排都是 `N/A`，看不出谁占了显存；PyTorch 报 `CUDA out of memory` 只把堆栈停在 `torch.nn` 内部，不告诉你哪一行在漏计算图；每次本地跑 7B/14B 模型或微调还要先下载几十 GB 权重、爆了再重调。
 
-</div>
+## 能做什么
 
----
+- **抓出真实进程显存占用**：在 Windows 下读取 PDH 性能计数器（直接显示每个进程的独占显存和共享内存溢出，识别动态壁纸、浏览器和远控推流软件），在 Linux 多卡服务器上标出挂起不释放显存的僵尸计算进程。
+- **OOM 源码行号定位 + AST 自动修复**：不改训练脚本就能通过 `gpudoc run` 在爆显存瞬间抓出持张量最多的 `file.py:line`；用 `gpudoc fix` 扫描单文件或整个源码目录，修复忘记 `.item()`、验证循环缺 `torch.no_grad()` 等常见漏显存写法，并支持 `--verify` 修复前后实机对比。
+- **不下载权重先算显存并出启动命令**：读取内置模型表或约 2 KB 的 `config.json`（`gpudoc can` / `gpudoc launch`），直接算出 FP16 / INT8 / Q4 / LoRA / QLoRA 的占用与安全上下文长度，输出可复制的 Ollama、`llama-server`（含 `-ngl` 分层卸载）和 vLLM 命令。
+- **实时监控、Web 面板与防爆护航**：内置全屏终端面板（`gpudoc ui`）、多卡 Web 实时仪表盘（`gpudoc serve`）、单文件离线 HTML 显存时间线显微镜（`gpudoc run --trace`），以及防爆清场和飞书/钉钉/企业微信/Discord 告警（`gpudoc run --shield`）。
+- **接入 AI 编程助手**：运行 `gpudoc mcp` 启动原生 stdio MCP 服务，让 Cursor、Claude Code 或 Antigravity 在跑命令前先读取真机显存。
 
-不用凭感觉猜 `batch_size`，也不用对着 Windows `nvidia-smi` 里满屏的 `N/A` 和一句 `CUDA out of memory` 发愁。
-
-`gpudoc` 把 CLI、自然语言交互终端、Web 仪表盘和 MCP 服务合成一个轻工具，适合 **8GB–16GB 本地显卡训练/微调、本地大模型推理、Apple Silicon Mac 以及多人共享的 Linux GPU 服务器**。
-
-## 核心能力
-
-* **读出 Windows 隐藏的显存占用**：直接读取 Windows PDH 性能计数器，按软件合并每个进程的独占显存与共享内存溢出，识别动态壁纸、浏览器和远控推流软件（如 UU 远程、ToDesk、向日葵）占用的显存。
-* **OOM 定位与 AST 自动修复 (`gpudoc run` / `gpudoc fix`)**：不改业务代码即可在显存溢出瞬间定位具体的 `file.py:line`；`gpudoc fix src/` 支持扫描整个项目目录，`gpudoc fix train.py --verify` 能在补丁后实机对比“修复前 OOM vs 修复后跑通”。
-* **离线显存时间线显微镜 (`gpudoc run --trace`)**：生成零外链单文件 HTML（示例见 [`assets/trace_demo.html`](assets/trace_demo.html)），展示高分屏双轴曲线、OOM 位置标记与 Top-15 分配热点源码，并附带一键复制修复命令。
-* **训练防爆护航 (`gpudoc run --shield`)**：自动配置 `expandable_segments:True`，空闲显存跌破阈值或出现 WDDM 共享溢出时盘中清场，保留崩溃现场 JSON，并支持飞书、钉钉、企业微信、Discord、Slack 推送通知。
-* **模型显存估算与启动参数 (`gpudoc can` / `gpudoc launch`)**：只拉 ~2 KB `config.json` 或内置架构表即可算出 FP16 / INT8 / Q4 / LoRA / QLoRA 显存预算，自动给出 Ollama、`llama-server`（含分层卸载 `-ngl`）与 vLLM 的可复制命令。
-* **多卡 Web 实时仪表盘 (`gpudoc serve`)**：浏览器打开即可看多卡历史曲线、搜索过滤进程、安全清场，还内置交互式大模型显存估算与启动命令生成器（支持 `--token` 鉴权与中英切换）。
-* **训前清场与训后恢复 (`gpudoc run --boost`)**：运行前卸载空闲 Ollama 模型、暂停动态壁纸，任务结束或 `Ctrl+C` 退出后自动恢复壁纸。
-* **原生 MCP Server (`gpudoc mcp`)**：一行配置接入 Cursor、Claude Code 或 Antigravity，让编码助手直接读取真机显存、诊断瓶颈与预览修复方案。
-
----
-
-## 支持的显卡、系统与 Python 版本
-
-兼容 **Python 3.10 – 3.13** 以及 **Windows / Linux / macOS**：
-
-| 硬件与平台 | 显存雷达 / 实时监控 / Web / 模型估算 (`scan` / `watch` / `ui` / `serve` / `can` / `launch`) | AST 源码审计修复 (`fix`) | PyTorch 压测 / 寻优 / OOM 验尸 (`bench` / `fit` / `run`) |
-| :--- | :---: | :---: | :---: |
-| **NVIDIA 显卡 (GTX 10/16, RTX 20/30/40/50, T4/A100/H100)** | ✅ NVML + `nvidia-smi` + Win PDH | ✅ | ✅ 完整支持（老卡自动跳过不支持的 BF16/TF32） |
-| **AMD 显卡 (Linux ROCm)** | ✅ `rocm-smi` + `HIP_VISIBLE_DEVICES` | ✅ | ✅ 兼容 PyTorch ROCm 后端 |
-| **AMD Radeon / Intel Arc (Windows)** | ✅ 读取注册表物理显存 + PDH 分进程占用 | ✅ | 仅靠 Windows 原生显示驱动无法跑 CUDA 探针（需 PyTorch GPU 后端） |
-| **Intel Arc / 数据中心 GPU (Linux)** | ✅ `xpu-smi discovery --json` | ✅ | 仅监控与模型估算，CUDA 探针需 GPU 后端 |
-| **Apple Silicon (M1 / M2 / M3 / M4 macOS)** | ✅ 读取统一内存估算（约 75% 可用上限） | ✅ | 静态修复、显存计算与启动推荐全支持；CUDA 探针不适用 |
-| **无显卡 / 云端 CI 服务器** | ✅ 传 `--vram-gb` 即可算显存与出启动命令 | ✅ | 无需安装 `torch` 即可运行核心工具 |
-
----
-
-## 快速上手
+## 安装
 
 ```bash
-pip install gpudoc
-# 或源码安装：
-pip install -e ".[dev]" --no-build-isolation
+pip install git+https://github.com/yunshen0126/gpudoc.git
 ```
 
-在终端直接输入 `gpudoc` 即可进入 **Agent 风格交互式控制台（`gpudoc › `）**，支持 `/scan`、`/ui`、`/can qwen2.5-7b`、`谁占了显存`、`能跑 deepseek-r1-14b 吗` 等大白话交互；也可以直接跑子命令：
+或者克隆源码本地安装（开发模式）：
 
 ```bash
-gpudoc --oneshot               # 快速显存体检（无需 torch）
-gpudoc scan --all --cmd        # 多卡服务器扫描 + 僵尸进程排查 + 推荐空闲卡
-gpudoc ui                      # 终端全屏交互式监控面板
-gpudoc serve --port 8765       # 多卡 Web 实时仪表盘 + 模型计算器 + REST API
-gpudoc watch --duration 0      # 实时波形监测（0=持续直到 Ctrl+C）
-gpudoc doctor                  # 显存扫描 + 3 秒实时综合检查
-gpudoc clean --dry-run         # 预演后台清理（Ollama + 动态壁纸）
-gpudoc run --boost train.py    # 训前清场 + OOM 定位 + 训后自动恢复壁纸
-gpudoc run --trace train.py    # 运行并生成离线交互式显存显微镜 HTML
-gpudoc run --shield train.py   # 盘中低显存救援、温控与 Webhook 告警
-gpudoc fix train.py --verify   # 单文件 AST 自动修复并实机验证（也支持 `gpudoc fix src/` 扫全项目）
-gpudoc can qwen2.5-7b          # 0 下载估算各精度显存与安全上下文
-gpudoc launch qwen2.5-7b       # 生成 Ollama / llama-server / vLLM 启动命令（加 --exec 直接启动）
-gpudoc bench --quick           # 实测 GEMM 算力、显存带宽、PCIe 速率与 Roofline 拐点
-gpudoc fit --preset resnet50   # PyTorch 显存解剖与安全 Batch 自动寻优
-gpudoc mcp --print-config      # 输出 Cursor / Claude Code / Antigravity MCP 配置
+git clone https://github.com/yunshen0126/gpudoc.git
+cd gpudoc
+pip install -e ".[dev]"
 ```
 
----
+基础命令（`scan`、`watch`、`ui`、`serve`、`can`、`launch`、`fix`、`mcp`）无需安装 `torch` 即可运行；只有跑 PyTorch 实测、Batch 寻优和 OOM 堆栈定位时才需要 `torch`。
 
-## RTX 3060 12GB 真机实测展示
+## 常用命令
 
-### 1. OOM 验尸官抓出漏显存源码行（`gpudoc run examples/leaky_oom_demo.py`）
+终端里直接输入 `gpudoc` 会进入交互式控制台（支持 `/scan`、`谁占了显存` 等自然语言），也可以直接调用子命令：
+
+```bash
+gpudoc --oneshot               # 秒级查清谁占了显存，并提示可回收的后台软件
+gpudoc scan --all --cmd        # 扫描多卡服务器全部 GPU，排查僵尸进程并选出最空闲显卡
+gpudoc watch --duration 0      # 实时监测 GPU 利用率、频率、温度与 CPU 抢占（Ctrl+C 退出）
+gpudoc ui                      # 打开全屏终端监控面板
+gpudoc serve --port 8765       # 启动多卡 Web 实时仪表盘与 REST API
+gpudoc run train.py            # 零侵入运行脚本，爆显存自动抓源码行号
+gpudoc run --trace train.py    # 导出单文件离线交互式 HTML 显存时间线
+gpudoc fix src/                # 递归审计整个目录的 OOM 隐患（默认仅预览 diff）
+gpudoc fix train.py --verify   # 自动打补丁（保留 .bak 备份）并在真机复跑对比
+gpudoc can qwen2.5-7b          # 0 下载估算模型显存与最大安全上下文
+gpudoc launch qwen2.5-7b       # 按当前空闲显存生成 Ollama / llama-server / vLLM 启动命令
+gpudoc bench --quick           # 实测 GEMM 算力、显存带宽与 PCIe 传输速度
+gpudoc fit --preset resnet50   # 二分查找 FP32 / FP16 / BF16 / 梯度检查点的最大安全 Batch
+```
+
+## 实机效果（RTX 3060 12GB）
+
+不修改代码，直接用 `gpudoc run` 运行存在计算图泄漏的 `examples/leaky_oom_demo.py`：
+
 ```text
 OOM 显存验尸官 — 案发现场精准定位
 疑似计算图持续泄漏（同一行代码反复累积张量/未调 .item()）
@@ -98,18 +73,46 @@ OOM 显存验尸官 — 案发现场精准定位
           24 |         loss_history.append(loss)
 ```
 
-### 2. 0 下载模型算命卡片（`gpudoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`）
+接着执行 `gpudoc fix examples/leaky_oom_demo.py --verify`，会自动把第 24 行修成 `loss_history.append(loss.item())`，实机复跑验证从 `3414 MiB OOM` 变成 `1398 MiB` 顺利跑完。
+
+0 下载大模型显存评估卡片（`gpudoc can qwen2.5-7b --export assets/can_i_run_qwen7b.svg`）：
+
 ![Can I Run Qwen2.5-7B](assets/can_i_run_qwen7b.svg)
 
-### 3. PyTorch 提速战报卡片（`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`）
+PyTorch Batch 与混合精度实测对比（`gpudoc fit --preset resnet50 --max-batch 128 --export assets/fit_resnet50.svg`）：
+
 ![Fit ResNet50](assets/fit_resnet50.svg)
 
----
+交互式显存时间线报告示例见 [`assets/trace_demo.html`](assets/trace_demo.html)（下载后用浏览器直接离线打开）。
 
-## 给 AI Coding Agent 装上显卡外眼（`gpudoc mcp`）
+## 硬件兼容性与说明
 
-运行 `gpudoc mcp --print-config`，把输出的 JSON 粘贴进 Cursor、Claude Code 或 Antigravity 的 MCP 配置里，AI 就能直接调用 `gpudoc_scan`、`gpudoc_watch`、`gpudoc_can_i_run`、`gpudoc_bench`、`gpudoc_fit`、`gpudoc_fix_preview` 和 `gpudoc_launch_plan` 实现真机闭环调优。
+已在 **Python 3.10 – 3.13** 及 Windows / Linux / macOS 环境下测试：
+
+| 硬件与系统 | 监控与大模型估算 (`scan` / `watch` / `can` / `launch`) | AST 修复 (`fix`) | PyTorch 压测与 OOM 追踪 (`bench` / `fit` / `run`) |
+| :--- | :--- | :---: | :--- |
+| **NVIDIA 显卡 (GTX 10/16, RTX 20–50, T4/A100/H100)** | NVML + `nvidia-smi` + Win PDH | 支持 | 完整支持（老卡自动跳过不支持的 BF16/TF32） |
+| **AMD 显卡 (Linux ROCm)** | `rocm-smi --json` + `HIP_VISIBLE_DEVICES` | 支持 | 兼容 PyTorch ROCm 后端（`torch.version.hip`） |
+| **AMD Radeon / Intel Arc (Windows)** | 读取注册表显存 + Win PDH | 支持 | Windows 原生驱动无 CUDA，探针需配合 GPU 后端使用 |
+| **Intel Arc / 数据中心 GPU (Linux)** | `xpu-smi discovery --json` | 支持 | 支持监控与显存估算 |
+| **Apple Silicon (M1–M4 macOS)** | 统一内存读取（按约 75% 可用上限） | 支持 | 静态修复、显存计算与启动参数全支持；CUDA 探针不适用 |
+| **无显卡 / 云端 CI 服务器** | 传 `--vram-gb` 即可计算 | 支持 | 无 `torch` 时自动降级 |
+
+使用边界与注意事项：
+- **不改驱动、不刷 BIOS、不加载内核模块**：纯用户态 Python 工具，不会对系统底层稳定性带来风险。
+- **默认只读预览**：`scan`、`watch`、`can`、`launch` 以及不带 `--apply` 的 `fix` 都不会改动文件或杀进程；`fix --apply` 修改前会自动生成 `.bak` 备份文件。
+- **验证说明**：NVIDIA Windows 11 真机（RTX 3060 12GB）和无卡 CI 均已完成全量测试；AMD ROCm、Intel XPU、Apple Silicon 的读取解析目前通过单元模拟测试验证，欢迎对应真机用户提 Issue 反馈。
+
+## 接入 MCP（Cursor / Claude Code / Antigravity）
+
+执行下面的命令生成配置 JSON，粘贴到对应编辑器的 MCP 设置即可：
+
+```bash
+gpudoc mcp --print-config
+```
+
+会暴露 7 个工具：`gpudoc_scan`、`gpudoc_watch`、`gpudoc_can_i_run`、`gpudoc_bench`、`gpudoc_fit`、`gpudoc_fix_preview`、`gpudoc_launch_plan`。
 
 ## 开源协议
 
-MIT
+MIT — 详见 [LICENSE](LICENSE)。
